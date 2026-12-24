@@ -1,0 +1,22 @@
+{
+  "name": "sil-racing-sim",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "bun scripts/worker.ts && bun ./src/ui/index.html --port 5180",
+    "sil": "bun src/bench/cli.ts",
+    "mutate": "bun src/bench/mutate.ts",
+    "tune": "bun src/bench/tune.ts",
+    "pack": "bun scripts/worker.ts && bun build --compile --target=browser ./src/ui/index.html --outfile dist/sil-racing-sim.html --minify",
+    "check": "bun scripts/check.ts"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2"
+  }
+}

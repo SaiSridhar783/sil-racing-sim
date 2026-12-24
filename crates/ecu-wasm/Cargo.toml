@@ -1,0 +1,12 @@
+[package]
+name = "ecu-wasm"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# The crate is empty on other targets, where `can_tx` has nothing to link against.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bus = { path = "../bus" }
+ecu = { path = "../ecu" }

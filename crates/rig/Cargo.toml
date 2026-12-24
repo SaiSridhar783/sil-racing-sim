@@ -1,0 +1,16 @@
+[package]
+name = "rig"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bus = { path = "../bus" }
+track = { path = "../track" }
+vehicle = { path = "../vehicle" }
+
+# Closed-loop tests only. The simulated car itself must never know the firmware.
+[dev-dependencies]
+ecu = { path = "../ecu" }

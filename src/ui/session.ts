@@ -1,0 +1,257 @@
+// The cars on the road, the clock they share and what they are doing: racing, being driven, being broken, replaying.
+
+import { Player, type Scenario } from "../bench/scenario.ts";
+import type { Build } from "../host/firmware.ts";
+import type { Param } from "../host/names.gen.ts";
+import { Sim } from "../host/sim.ts";
+import { History } from "./history.ts";
+import { gapBetween, Trail } from "./trail.ts";
+
+export type CarIndex = 0 | 1;
+export type Dial = "dial_tc" | "dial_abs";
+type Params = Readonly<Partial<Record<Param, number>>>;
+
+/** One frame never simulates more than this, so a slow frame costs race time instead of the next frame. */
+const LONGEST_FRAME = 0.1;
+
+/** From here on a car without electronics is driven gently, or it would never finish a lap. */
+const GENTLE_FROM = 17_000;
+
+const ON = { dial_tc: 5, dial_abs: 5 };
+const OFF = { dial_tc: 0, dial_abs: 0 };
+const GRID = { start_s: -8, marshal: 1 };
+/** Car B's place on the grid is ten metres back and to the right, so that neither car hides the other in turn 1. */
+const SECOND_ON_GRID = { ...GRID, start_s: -18, drv_lane: -3.5 };
+const ROLLING = { start_s: -150, start_speed: 45 };
+
+/** Starting parameters of both cars. */
+const SCENES = {
+  race: [{ ...GRID, ...ON }, { ...SECOND_ON_GRID, ...OFF }],
+  /** Car B starts ahead and drives at a pace a person can catch. */
+  drive: [{ ...ROLLING, ...ON }, { ...ROLLING, ...ON, start_s: -110, drv_push: 0.85, marshal: 1 }],
+  break: [{ ...ROLLING, ...ON, marshal: 1 }, { ...ROLLING, ...ON, start_s: -170, marshal: 1 }],
+} satisfies Record<string, [Params, Params]>;
+
+export type Scene = keyof typeof SCENES | "replay";
+
+export interface Car {
+  build: Build;
+  sim: Sim;
+  trail: Trail;
+}
+
+interface Replay {
+  scenario: Scenario;
+  build: Build;
+  cars: Car[];
+  players: Player<never>[];
+  /** For each car, the metres driven when it began to brake. */
+  brakedAt: (number | null)[];
+  /** What each run came to, once it has ended. */
+  results: string[];
+}
+
+export class Session {
+  scene: Scene = "race";
+  paused = false;
+  /** Simulated seconds per real second. */
+  pace = 1;
+  /** Called after the cars have jumped to a new start or back in time. */
+  onJump: () => void = () => {};
+
+  private racers!: Car[];
+  private replay: Replay | null = null;
+  /** Null during a replay, which can only start again. */
+  private history: History | null = null;
+  private dials = [{ ...ON }, { ...OFF }];
+  /** Simulated milliseconds owed to the picture, less than one after every frame. */
+  private owed = 0;
+
+  private constructor(private readonly rig: Build) {}
+
+  static async create(rig: Build, firmware: Build): Promise<Session> {
+    const session = new Session(rig);
+    session.racers = await Promise.all([session.assemble(firmware), session.assemble(firmware)]);
+    session.enter("race");
+    return session;
+  }
+
+  /** Two cars, or one while a scenario with a single run is replayed. */
+  get cars(): readonly Car[] {
+    return this.replay?.cars ?? this.racers;
+  }
+
+  get scenario(): Scenario | null {
+    return this.replay?.scenario ?? null;
+  }
+
+  get finished(): boolean {
+    return this.replay?.players.every((player) => player.ended) ?? false;
+  }
+
+  /** How the runs of a replay ended, in words. */
+  get results(): readonly string[] {
+    return this.replay?.results ?? [];
+  }
+
+  get canRewind(): boolean {
+    return this.history !== null;
+  }
+
+  /** What `Stage.setVenue` needs. */
+  get venue(): Params {
+    return this.replay?.scenario.runs[0].params ?? {};
+  }
+
+  /** Real time not yet simulated, as seconds of simulation. */
+  get lead(): number {
+    return this.owed / 1000;
+  }
+
+  /** Seconds car B is behind car A at the same place on the road. */
+  get gap(): number | null {
+    const [a, b] = this.cars;
+    if (!b || a.sim.track.length === 0) return null;
+    return gapBetween(a.trail, b.trail, a.sim.tick / 1000);
+  }
+
+  /** The car in front, A while they are level. */
+  get leader(): CarIndex {
+    const [a, b] = this.cars;
+    return b && b.trail.distance > a.trail.distance ? 1 : 0;
+  }
+
+  /** Starts a scene from the beginning, with its own dial settings. */
+  enter(scene: keyof typeof SCENES): void {
+    this.scene = scene;
+    this.replay = null;
+    this.dials = SCENES[scene].map(({ dial_tc, dial_abs }) => ({ dial_tc, dial_abs }));
+    this.restart();
+  }
+
+  restart(): void {
+    this.owed = 0;
+    this.paused = false;
+    if (this.replay) this.startAgain(this.replay);
+    else this.racers.forEach((_, i) => this.placeOnGrid(i as CarIndex));
+    this.history = this.replay ? null : new History(this.racers);
+    this.onJump();
+  }
+
+  /** Both cars go back together. The dials stay as they are now, so the same corner can be tried with other settings. */
+  rewind(seconds: number): void {
+    if (!this.history) return;
+    this.owed = 0;
+    this.history.rewind(seconds);
+    this.racers.forEach(({ sim }, i) => {
+      for (const dial of ["dial_tc", "dial_abs"] as const) sim.set(dial, this.dials[i][dial]);
+    });
+    this.onJump();
+  }
+
+  /** Metres since a replayed car began to brake, or null before that. */
+  brakingDistance(car: CarIndex): number | null {
+    const from = this.replay?.brakedAt[car] ?? null;
+    return from === null ? null : this.cars[car].trail.distance - from;
+  }
+
+  /** Runs 0 and 1 of a scenario as cars A and B, both with the firmware that was tested. */
+  async watch(scenario: Scenario, build: Build): Promise<void> {
+    const cars = await Promise.all(scenario.runs.slice(0, 2).map(() => this.assemble(build)));
+    this.scene = "replay";
+    this.replay = { scenario, build, cars, players: [], brakedAt: [], results: [] };
+    this.restart();
+  }
+
+  buildOf(car: CarIndex): Build {
+    return this.racers[car].build;
+  }
+
+  /** A firmware cannot take over the memory of another one, so both cars start again. */
+  async install(car: CarIndex, build: Build): Promise<void> {
+    this.racers[car] = await this.assemble(build);
+    if (!this.replay) this.restart();
+  }
+
+  dial(car: CarIndex, dial: Dial): number {
+    return this.replay ? this.replay.scenario.runs[car].params[dial] ?? ON[dial] : this.dials[car][dial];
+  }
+
+  /** Takes effect at once, like the knob on the steering wheel. */
+  turnDial(car: CarIndex, dial: Dial, value: number): void {
+    if (this.replay) return;
+    this.dials[car][dial] = Math.min(11, Math.max(0, value));
+    this.racers[car].sim.set(dial, this.dials[car][dial]);
+  }
+
+  electronicsOff(car: CarIndex): boolean {
+    return this.dial(car, "dial_tc") === 0 && this.dial(car, "dial_abs") === 0;
+  }
+
+  /** True while the driver feeds the pedals in instead of stamping on them. */
+  gentle(car: CarIndex): boolean {
+    return this.scene === "race" && this.electronicsOff(car) && this.racers[car].sim.tick >= GENTLE_FROM;
+  }
+
+  /** Runs whole ticks for `dt` real seconds and returns the seconds simulated. */
+  advance(dt: number): number {
+    if (this.paused || this.finished) return 0;
+    this.owed += Math.min(dt, LONGEST_FRAME) * 1000 * this.pace;
+    const ticks = Math.floor(this.owed);
+    this.owed -= ticks;
+    for (let i = 0; i < ticks && !this.finished; i++) this.tick();
+    if (this.finished) this.owed = 0;
+    return ticks / 1000;
+  }
+
+  private tick(): void {
+    this.cars.forEach(({ sim, trail }, i) => {
+      const player = this.replay?.players[i];
+      // A run that ends first rolls on until the other one is over.
+      const playing = player !== undefined && !player.ended;
+      if (playing) player.advance(1);
+      else {
+        if (this.scene === "race") sim.set("drv_heavy", this.gentle(i as CarIndex) ? 0 : 1);
+        sim.step();
+      }
+      trail.record();
+      if (playing) this.followReplay(i as CarIndex, player.ended);
+    });
+    this.history?.record();
+  }
+
+  private followReplay(car: CarIndex, ended: boolean): void {
+    const { scenario, brakedAt, results } = this.replay!;
+    const { sim, trail } = this.cars[car];
+    // A car held on the brake before a launch is not braking.
+    if (sim.get("brake") > 0 && sim.get("speed") > 1) brakedAt[car] ??= trail.distance;
+    if (ended) results[car] = `${scenario.runs[car].label}: ${this.outcome(car)}`;
+  }
+
+  private outcome(car: CarIndex): string {
+    const { sim } = this.cars[car];
+    if (sim.track.length > 0) return `${sim.get("last_lap").toFixed(2)} s`;
+    const metres = this.brakingDistance(car);
+    if (metres !== null) return `${metres.toFixed(0)} m`;
+    return `${(sim.get("speed") * 3.6).toFixed(0)} km/h after ${(sim.tick / 1000).toFixed(1)} s`;
+  }
+
+  private placeOnGrid(car: CarIndex): void {
+    const racer = this.racers[car];
+    const scene = SCENES[this.scene as keyof typeof SCENES];
+    racer.sim.reset({ params: { ...scene[car], ...this.dials[car] } });
+    racer.trail = new Trail(racer.sim);
+  }
+
+  private startAgain(replay: Replay): void {
+    replay.brakedAt = replay.cars.map(() => null);
+    replay.results = [];
+    replay.players = replay.cars.map(({ sim }, i) => new Player(replay.scenario.runs[i], sim, []));
+    for (const car of replay.cars) car.trail = new Trail(car.sim);
+  }
+
+  private async assemble(build: Build): Promise<Car> {
+    const sim = await Sim.create({ rig: this.rig, ecu: build });
+    return { build, sim, trail: new Trail(sim) };
+  }
+}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pit wall: two firmwares, one car</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body class="loading opening">
+    <main id="picture">
+      <canvas id="stage" aria-label="Two race cars on a circuit"></canvas>
+      <ol id="tower" class="panel" aria-label="Timing"></ol>
+      <div id="map" class="panel" role="img" aria-label="Map of the circuit with both cars"></div>
+      <div id="messages">
+        <p id="caption" class="panel"></p>
+        <div id="lamps" class="panel" role="img" aria-label="Start lamps" hidden></div>
+        <p id="notice" class="panel" role="status"></p>
+      </div>
+      <section id="dash" aria-label="Dash of the followed car">
+        <div id="rpm" title="Engine speed"></div>
+        <div><b id="speed">0</b> <small>km/h</small></div>
+        <b id="gear" title="Gear">1</b>
+        <div id="pedals">
+          <span id="brake" title="Brake pedal"></span>
+          <span id="throttle" title="Throttle pedal"></span>
+        </div>
+      </section>
+      <p id="loading">Building the circuit</p>
+    </main>
+    <div id="bar">
+      <nav class="panel" aria-label="What to do">
+        <button type="button" id="tab-watch">Watch</button>
+        <button type="button" id="tab-drive">Drive</button>
+        <button type="button" id="tab-break">Break</button>
+        <button type="button" id="tab-prove">Prove</button>
+      </nav>
+      <div class="panel" role="group" aria-label="Playback">
+        <button type="button" id="pause" aria-label="Pause" title="Pause (space)">
+          <svg viewBox="0 0 16 16"><path d="M3.5 2h3v12h-3zM9.5 2h3v12h-3z" /></svg>
+        </button>
+        <button type="button" id="slow" aria-label="Slow motion" aria-pressed="false" title="Slow motion">¼</button>
+        <button type="button" id="rewind" aria-label="Rewind 5 s" title="Rewind 5 s (Backspace)">
+          <svg viewBox="0 0 16 16"><path d="M8 2v12L1 8zM15 2v12L8 8z" /></svg>5 s
+        </button>
+        <button type="button" id="restart" aria-label="Restart" title="Restart">
+          <svg viewBox="0 0 16 16"><path d="M8 3V0L3.5 4 8 8V5a4 4 0 1 1-4 4H2a6 6 0 1 0 6-6z" /></svg>
+        </button>
+        <button type="button" id="camera" aria-label="Next camera">
+          <svg viewBox="0 0 16 16"><path d="M1 4h9v8H1zM11 7l4-2.5v7L11 9z" /></svg>
+        </button>
+        <button type="button" id="telemetry-toggle" aria-label="Telemetry" aria-pressed="false" title="Telemetry (T)">
+          <svg viewBox="0 0 16 16"><path d="M1 13l4-6 3 3 5-8 1.7 1.1-6.4 10.2-3-3L2.7 14z" /></svg>
+        </button>
+        <button type="button" id="sound" title="Sound (M)">Sound on</button>
+      </div>
+    </div>
+    <section id="telemetry" aria-label="Telemetry"></section>
+    <aside id="sheet" aria-labelledby="sheet-title" hidden>
+      <header id="sheet-header">
+        <h2 id="sheet-title"></h2>
+        <button type="button" id="sheet-close" aria-label="Close panel" title="Close">
+          <svg viewBox="0 0 16 16"><path d="M3.4 2L8 6.6 12.6 2 14 3.4 9.4 8l4.6 4.6-1.4 1.4L8 9.4 3.4 14 2 12.6 6.6 8 2 3.4z" /></svg>
+        </button>
+      </header>
+      <div id="sheet-body" tabindex="-1"></div>
+    </aside>
+    <div id="garage" popover aria-labelledby="garage-title"></div>
+  </body>
+</html>
