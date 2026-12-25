@@ -8,7 +8,7 @@ import type { Build } from "../host/firmware.ts";
 import { choice, make, write } from "./dom.ts";
 
 /** The scenarios with something to see from outside the car. */
-const WATCHABLE = /^(ABS|TRC|LAP)-|^WSS-1$/;
+const WATCHABLE = /^(ABS|TRC|BRK|LAP)-|^WSS-1$/;
 /** Leaves the other half of the processor to the picture. */
 const WORKERS = Math.max(1, navigator.hardwareConcurrency >> 1);
 const SCRIPT = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));

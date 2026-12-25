@@ -69,8 +69,8 @@ export const busFault = (from: number, ...faults: BusFault[]): Script => (sim, m
 };
 export const unplugged = (id: number, from: number) => busFault(from, { kind: "drop", id, rate: 1 });
 export const frozen = (id: number, from: number) => busFault(from, { kind: "freeze", id });
-export const sensorFault = (wheel: Wheel, from: number, kind: "dead" | "frozen" | "erratic"): Script => (sim, ms) => {
-  if (ms === from) sim.set(`fault_wss_${wheel}`, ["healthy", "dead", "frozen", "erratic"].indexOf(kind));
+export const sensorFault = (wheel: Wheel, from: number, kind: "dead" | "frozen" | "erratic" | "loose"): Script => (sim, ms) => {
+  if (ms === from) sim.set(`fault_wss_${wheel}`, ["healthy", "dead", "frozen", "erratic", "loose"].indexOf(kind));
 };
 
 type Vitals = "rpm" | "redline" | "ecu_dtc" | "ecu_alive";

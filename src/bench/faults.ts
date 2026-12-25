@@ -12,7 +12,7 @@ import {
 import type { Log, Scenario } from "./scenario.ts";
 
 const SURVIVES =
-  "UN R13-H, the brake regulation for passenger cars, wants 80 % of the braking to survive any single electrical fault (Annex 6, 4.2). 1 / 0.8 = 1.25 times the distance.";
+  "UN R13-H, the brake regulation for passenger cars, wants 80 % of the prescribed braking to survive any single electrical fault (Annex 6, 4.2), 5.15 m/s². We ask for more: 80 % of what the healthy car does, 1 / 0.8 = 1.25 times the distance.";
 const RUNAWAY = "The last thing the ECU heard was full throttle. At 10 m/s² every 100 ms adds 1 m/s that nobody asked for.";
 const PLAIN_BRAKES = "Without ABS the driver must still get the plain brakes, 110 bar at full pedal, and not open valves.";
 const PEDAL_RULE =
@@ -343,6 +343,25 @@ export const faults: readonly Scenario[] = [
       atMost("erratic: reported after", reportedAfter(erratic, PEDAL + 300, "WHEEL_FR"), 100, "ms",
         "The reading jumps by more than any wheel can in 2 ms. A handful of such jumps settles it."),
       atMost("erratic: distance against healthy", longerThan(healthy, erratic), 1.25, "x", SURVIVES),
+    ],
+  }),
+
+  requirement({
+    id: "WSS-4",
+    title: "Wheel-speed sensor loose",
+    requirement: "Copes with a sensor that fails only while its wheel shakes",
+    runs: [
+      stop("FL loose from 1 s", { fault: sensorFault("fl", PEDAL - 1000, "loose") }),
+      stop("healthy"),
+    ],
+    record: ["speed", ...perWheel("slip")],
+    judge: ([loose, healthy]) => [
+      atMost("reported after the pedal", reportedAfter(loose, PEDAL, "WHEEL_FL"), 150, "ms",
+        "The car dives as the brakes bite, and the sensor fails in the moment ABS needs it. 100 ms as for an erratic sensor, and 50 ms until the wheel moves."),
+      atLeast("time without a code before the pedal", Math.min(1000, reportedAfter(loose, PEDAL - 1000, "WHEEL_FL")), 1000, "ms",
+        "On a smooth road the wheel does not shake, and a loose sensor reads as well as a tight one."),
+      atMost("longest wheel lock", lockTime(loose), 100, "ms", BRIEF_LOCK),
+      atMost("distance against healthy", longerThan(healthy, loose), 1.25, "x", SURVIVES),
     ],
   }),
 
