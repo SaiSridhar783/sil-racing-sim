@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Channel } from "../host/names.gen.ts";
 import type { Sim } from "../host/sim.ts";
 import { Opening } from "./opening.ts";
+import type { Plot } from "./quantities.ts";
 import { gapBetween, Trail } from "./trail.ts";
 
 const LAP = 1000;
@@ -13,7 +14,8 @@ class SteadyCar {
   constructor(private s: number, private readonly speed: number, private readonly waits = 0) {}
   get(channel: Channel): number {
     if (channel === "s") return this.s;
-    return channel === "speed" ? this.speed : 0;
+    if (channel === "engine_torque") return this.tick % 2 ? 100 : 300;
+    return channel === "speed" ? this.speed : channel === "rpm" ? this.tick : 0;
   }
   step(): void {
     if (this.tick >= this.waits) this.s = (this.s + this.speed / 1000) % LAP;
@@ -46,6 +48,47 @@ describe("time gap", () => {
   test("does not count the time both cars wait on the grid", () => {
     const [a, b] = race([new SteadyCar(LAP - 8, 50, 2000), new SteadyCar(LAP - 8, 50, 2100)], 2200);
     expect(gapBetween(a, b, 2.2)).toBeCloseTo(0.1, 2);
+  });
+});
+
+describe("what the charts show", () => {
+  const plot = (channel: Channel) => ({ of: (get: (channel: Channel) => number) => get(channel) }) as Plot;
+  const [clock, torque] = [plot("rpm"), plot("engine_torque")];
+
+  test("is known where the car has been, for the last two kilometres", () => {
+    const [trail] = race([new SteadyCar(LAP - 150, 50)], 60_000);
+    expect(trail.distance).toBeCloseTo(2850, 0);
+    expect([-150, 2851, 801].map((metre) => trail.valueAt(clock, metre))).toEqual([null, null, null]);
+    for (const metre of [803, 2000, 2849]) expect(trail.valueAt(clock, metre + 0.7)).toBeCloseTo((metre + 150) * 20, -2);
+  });
+
+  test("engine torque is the mean over a metre", () => {
+    const [trail] = race([new SteadyCar(0, 50)], 1000);
+    expect(trail.valueAt(torque, 20)).toBeCloseTo(200, 6);
+  });
+
+  test("is the same again after a rewind", () => {
+    const car = new SteadyCar(0, 50);
+    const trail = new Trail(car as unknown as Sim);
+    const drive = (ms: number) => {
+      for (let i = 0; i < ms; i++) {
+        car.step();
+        trail.record();
+      }
+    };
+    const shown = () => Array.from({ length: 2600 }, (_, metre) => [trail.valueAt(clock, metre), trail.valueAt(torque, metre)]);
+    drive(40_013);
+    const moment = trail.save();
+    const { tick } = car;
+    const s = car.get("s");
+    drive(10_000);
+    const first = shown();
+    trail.restore(moment);
+    expect([trail.valueAt(clock, 2001), trail.valueAt(clock, 400)]).toEqual([null, null]);
+    expect(trail.valueAt(clock, 1000)).not.toBeNull();
+    Object.assign(car, { tick, s });
+    drive(10_000);
+    expect(shown()).toEqual(first);
   });
 });
 

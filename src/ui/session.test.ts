@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { Scenario } from "../bench/scenario.ts";
 import { type Build, openBuild } from "../host/firmware.ts";
+import type { Sim } from "../host/sim.ts";
 import { Session } from "./session.ts";
 import { ENGINES } from "./teardown/engines.ts";
 
@@ -134,6 +135,66 @@ describe("engines", () => {
     await session.install(0, ecu);
     expect(redline()).toBe(6800);
     expect(session.engineOf(0).id).toBe("i4");
+  });
+});
+
+describe("a hidden fault", () => {
+  const breakage = { at: 3000, act: (sim: Sim) => sim.set("fault_drag_fl", 6) };
+  const prints = (session: Session) => session.cars.map(({ sim }) => sim.fingerprint());
+  const same = ([a, b]: string[]) => a === b;
+
+  test("comes at its tick, and until then both cars are one and the same", async () => {
+    const session = await racing();
+    session.investigate(breakage);
+    for (let ms = 0; ms < 3000; ms++) session.advance(0.001);
+    expect(tickOf(session)).toBe(3000);
+    expect(same(prints(session))).toBe(true);
+    // In frames of another length the fault still comes at the same tick.
+    run(session, 1);
+    expect(same(prints(session))).toBe(false);
+    const [, broken] = prints(session);
+    session.restart();
+    run(session, 4);
+    expect(prints(session)[1]).toBe(broken);
+  });
+
+  test("breaks the car again in the same way after a rewind", async () => {
+    const session = await racing();
+    session.investigate(breakage);
+    run(session, 6);
+    const before = state(session);
+    session.rewind(5);
+    expect(tickOf(session)).toBe(1000);
+    expect(same(prints(session))).toBe(true);
+    run(session, 5);
+    expect(state(session)).toEqual(before);
+  });
+
+  test("is the only difference: nobody turns a dial or swaps an engine", async () => {
+    const session = await racing();
+    session.fitEngine(0, "v8");
+    session.investigate(null);
+    session.turnDial(1, "dial_abs", 8);
+    expect(session.engineOf(0).id).toBe("flat-6");
+    run(session, 20);
+    expect(same(prints(session))).toBe(true);
+    session.enter("race");
+    expect(session.engineOf(0).id).toBe("v8");
+  });
+
+  test("a test on the pad leaves the race where it stood", async () => {
+    const { onPad } = await import("./mystery/pad.ts");
+    const session = await racing();
+    session.investigate(breakage);
+    run(session, 5);
+    const before = state(session);
+    await session.watch(onPad("straight", breakage), ecu, ({ track }) => `${track.length} m of road`);
+    expect([session.sealed, session.scene]).toEqual([true, "replay"]);
+    run(session, 8);
+    expect(session.results).toEqual(["the healthy one: 0 m of road", "yours: 0 m of road"]);
+    session.resume();
+    expect([session.scene, session.finished, session.canRewind]).toEqual(["mystery", false, true]);
+    expect(state(session)).toEqual(before);
   });
 });
 

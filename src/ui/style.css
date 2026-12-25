@@ -241,6 +241,10 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 #telemetry figure > div { flex: 1; min-height: 0; }
 #telemetry canvas { display: block; width: 100%; height: 100%; }
 #telemetry figcaption { display: flex; gap: 12px; align-items: baseline; white-space: nowrap; overflow: hidden; }
+#telemetry .choose { flex: 0 0 176px; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: hidden; }
+#telemetry .choose > div { display: flex; gap: 12px; }
+#telemetry .choose p { color: var(--quiet); font-size: 11px; line-height: 1.25; }
+#telemetry select { width: 100%; padding: 2px 6px; }
 #telemetry .key { color: var(--quiet); }
 .key::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: var(--a); }
 .key.b::before { background: var(--b); }
@@ -434,11 +438,14 @@ progress::-moz-progress-bar { background: var(--ink); }
   #bar > #bench { flex: 1 1 100%; margin-left: 0; }
   #play { min-width: 0; }
   .teardown-sheet .card { position: static; }
+  /* Four charts side by side would be too narrow to read. */
+  #telemetry { flex-wrap: wrap; height: auto; }
+  #telemetry .choose { flex: 1 1 100%; }
+  #telemetry figure { flex: 1 1 40%; height: var(--drawer); }
 }
 @media (max-width: 599px) {
   #picture { height: min(320px, 50dvh); }
   #bar button { padding: 6px; }
-  #telemetry { flex-direction: column; height: calc(2 * var(--drawer)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

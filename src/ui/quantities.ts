@@ -25,6 +25,8 @@ export interface Quantity {
   advice: string;
   /** Four for the wheels, or two. Speed and gap have none: a time gap needs both cars. */
   plots: readonly Plot[];
+  /** Every pixel shows the lowest value of its stretch, or a short release by the ABS would show or vanish by chance. */
+  lowest?: true;
 }
 
 type PerWheel = "bar" | "disc_temp" | "tyre_temp" | "travel" | "slip" | "fz";
@@ -44,7 +46,7 @@ const angle = (title: string, channel: "steer" | "beta"): Plot => ({
 export const QUANTITIES = {
   speed: { name: "Speed and time gap", advice: "Left: speed. Right: how many seconds car B is behind car A.", plots: [] },
   brakePressure: {
-    name: "Brake pressure, bar", plots: wheels("bar", 1, 0, 120, 40, 40),
+    name: "Brake pressure, bar", lowest: true, plots: wheels("bar", 1, 0, 120, 40, 40),
     advice: "Left and right should rise together. ABS lets one go for a moment when its wheel is about to lock.",
   },
   discTemperature: {

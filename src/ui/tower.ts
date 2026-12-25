@@ -25,6 +25,7 @@ export class Tower {
   private readonly dials;
   private readonly buildList = make("div", { className: "builds" });
   private readonly picker = make("input", { type: "file", accept: ".wasm", hidden: true });
+  private readonly browse = make("button", { type: "button", onclick: () => this.picker.click() }, "Open a .wasm file");
   private chosen: CarIndex = 0;
 
   constructor(
@@ -40,9 +41,8 @@ export class Tower {
       if (file) this.actions.open(this.chosen, file);
       this.picker.value = "";
     });
-    const browse = make("button", { type: "button", onclick: () => this.picker.click() }, "Open a .wasm file");
     this.panel.append(
-      make("h2", { id: "garage-title" }), this.buildList, browse, this.picker,
+      make("h2", { id: "garage-title" }), this.buildList, this.browse, this.picker,
       make("p", {}, "Or drop a file on the car's name. Changing the firmware restarts the race; the dials work while driving."),
       this.dials.element,
     );
@@ -75,6 +75,7 @@ export class Tower {
   refreshBuilds(): void {
     const current = this.session.buildOf(this.chosen);
     write(find("garage-title"), `Firmware in ${carName(this.chosen)}`);
+    this.browse.disabled = this.session.sealed;
     this.buildList.replaceChildren(
       ...this.builds.map((build) => {
         const button = make(
@@ -83,6 +84,7 @@ export class Tower {
           make("b", {}, build.name),
           make("small", {}, flawOf(build) ?? `${(build.size / 1024).toFixed(0)} KB, fingerprint ${build.sha}`),
         );
+        button.disabled = this.session.sealed;
         button.setAttribute("aria-pressed", String(build === current));
         return button;
       }),

@@ -29,7 +29,7 @@ export function dialSliders(session: Session, car: () => CarIndex): Refreshable 
       for (const { dial, input, setting } of sliders) {
         const value = session.dial(car(), dial);
         input.value = String(value);
-        input.disabled = session.scene === "replay";
+        input.disabled = session.scene === "replay" || session.sealed;
         write(setting, value === 0 ? "off" : `${value} of 11`);
       }
     },

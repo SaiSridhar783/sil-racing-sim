@@ -248,7 +248,8 @@ const ONCE: readonly Fault[] = [
       parts: ["Wing angle bolt", "Wing angle nut", "Wing bracket", "Swan neck", "Main plane", "Flap", "Gurney flap", "End plate"],
       corners: [],
     },
-    act: set({ fault_wing: 0.5 }),
+    // From 0.45 on the driver spins.
+    act: set({ fault_wing: 0.4 }),
     complaint: "In fast corners the tail wants to overtake me. In slow ones all is well.",
     signs: "The faster it goes, the less load the rear wheels carry compared with the healthy car. In slow corners nothing shows.",
     found: "The rear bolt is gone, and the wing has swung flat.",

@@ -1,11 +1,14 @@
-// Speed and time gap against distance, drawn on canvas because they change ten times a second.
+// The telemetry drawer: what both cars did against distance, drawn on canvas because it changes ten times a second.
 
 import type { Corner } from "./circuit.ts";
 import { find, make, write } from "./dom.ts";
+import { fitted, type Plot, QUANTITIES, type Quantity, type QuantityName, type Scale } from "./quantities.ts";
 import type { Session } from "./session.ts";
 
-/** Metres of road shown. */
+/** Metres of road shown: speed and gap, the other quantities, and those on the pad. */
 const WINDOW = 1500;
+const CLOSER = 600;
+const ON_PAD = 250;
 const LEFT = 40;
 const RIGHT = 10;
 const TOP = 8;
@@ -13,32 +16,38 @@ const BOTTOM = 18;
 
 interface Series {
   colour: string;
-  at(distance: number): number | null;
+  /** `metres` = the stretch of road one pixel covers. */
+  at(distance: number, metres: number): number | null;
 }
-interface Scale {
-  low: number;
-  high: number;
-  step: number;
+/** A piece of the way. */
+interface Road {
+  from: number;
+  length: number;
+  marks: readonly { at: number; text: string }[];
 }
 
-/** One small chart. Every chart of the page shares the same stretch of road. */
+/** One small chart. All that are shown share the same stretch of road. */
 class Chart {
+  readonly element: HTMLElement;
+  private readonly title = make("b");
   private readonly canvas = make("canvas");
   private readonly readout = make("span", { className: "readout" });
   private readonly pen = this.canvas.getContext("2d")!;
   /** Pixels from the left edge, or null when the pointer is elsewhere. */
   hover: number | null = null;
 
-  constructor(title: string, legend: readonly Node[], moved: (x: number | null) => void) {
+  constructor(moved: (x: number | null) => void) {
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", title);
     this.canvas.addEventListener("pointermove", (event) => moved(event.offsetX));
     this.canvas.addEventListener("pointerleave", () => moved(null));
-    const heading = make("figcaption", {}, make("b", {}, title), ...legend, this.readout);
-    find("telemetry").append(make("figure", {}, heading, make("div", {}, this.canvas)));
+    this.element = make("figure", {}, make("figcaption", {}, this.title, this.readout), make("div", {}, this.canvas));
   }
 
-  draw(from: number, scale: Scale, series: readonly Series[], marks: readonly { at: number; text: string }[], readout: (distance: number) => string): void {
+  draw(title: string, { from, length, marks }: Road, scale: Scale, series: readonly Series[], readout: (distance: number) => string): void {
+    if (this.title.textContent !== title) {
+      write(this.title, title);
+      this.canvas.setAttribute("aria-label", title);
+    }
     const { pen, canvas } = this;
     const { clientWidth: width, clientHeight: height } = canvas;
     if (width === 0) return;
@@ -49,7 +58,9 @@ class Chart {
     }
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.clearRect(0, 0, width, height);
-    const x = (distance: number) => LEFT + ((distance - from) / WINDOW) * (width - LEFT - RIGHT);
+    const metres = length / (width - LEFT - RIGHT);
+    const x = (distance: number) => LEFT + (distance - from) / metres;
+    const there = (pixel: number) => from + (pixel - LEFT) * metres;
     const y = (value: number) => TOP + ((scale.high - value) / (scale.high - scale.low)) * (height - TOP - BOTTOM);
 
     pen.font = "11px system-ui, sans-serif";
@@ -57,7 +68,10 @@ class Chart {
     pen.fillStyle = "#a7afba";
     pen.textAlign = "right";
     pen.textBaseline = "middle";
-    for (let value = scale.low; value <= scale.high; value += scale.step) {
+    const lines = Math.round((scale.high - scale.low) / scale.step);
+    for (let i = 0; i <= lines; i++) {
+      // Counted in steps, or 0.1 + 0.2 would be written out in full.
+      const value = Number((scale.low + i * scale.step).toFixed(6));
       pen.strokeStyle = value === 0 ? "#4a5260" : "#262c36";
       line(pen, LEFT, y(value), width - RIGHT, y(value));
       pen.fillText(String(value), LEFT - 6, y(value));
@@ -73,7 +87,7 @@ class Chart {
     for (const { colour, at } of series) {
       pen.strokeStyle = colour;
       trace(pen, width - RIGHT, (pixel) => {
-        const value = at(from + ((pixel - LEFT) / (width - LEFT - RIGHT)) * WINDOW);
+        const value = at(there(pixel), metres);
         return value === null ? null : y(Math.min(scale.high, Math.max(scale.low, value)));
       });
     }
@@ -85,7 +99,7 @@ class Chart {
       pen.lineWidth = 1;
       line(pen, hover, TOP, hover, height - BOTTOM);
     }
-    write(this.readout, pointed ? readout(from + ((hover - LEFT) / (width - LEFT - RIGHT)) * WINDOW) : "");
+    write(this.readout, pointed ? readout(there(hover)) : "");
   }
 }
 
@@ -99,7 +113,7 @@ function line(pen: CanvasRenderingContext2D, x1: number, y1: number, x2: number,
 function trace(pen: CanvasRenderingContext2D, end: number, at: (pixel: number) => number | null): void {
   pen.beginPath();
   let drawing = false;
-  for (let pixel = LEFT; pixel <= end; pixel += 2) {
+  for (let pixel = LEFT; pixel <= end; pixel++) {
     const y = at(pixel);
     if (y !== null) drawing ? pen.lineTo(pixel, y) : pen.moveTo(pixel, y);
     drawing = y !== null;
@@ -109,53 +123,124 @@ function trace(pen: CanvasRenderingContext2D, end: number, at: (pixel: number) =
 
 const key = (car: "a" | "b", text: string) => make("span", { className: `key ${car}` }, text);
 
+const COLOURS = ["#338ced", "#e76624"];
+
 export class Charts {
-  private readonly speed: Chart;
-  private readonly gap: Chart;
+  private quantity: QuantityName = "speed";
+  private readonly charts: readonly Chart[];
+  private readonly advice = make("p");
+  private readonly select = make("select", { onchange: () => this.show(this.select.value as QuantityName) },
+    ...Object.entries(QUANTITIES).map(([value, { name }]) => make("option", { value }, name)));
 
   constructor(private readonly session: Session, private readonly corners: readonly Corner[]) {
-    const moved = (x: number | null) => {
-      this.speed.hover = this.gap.hover = x;
-    };
-    this.speed = new Chart("Speed, km/h", [key("a", "Car A"), key("b", "Car B")], moved);
-    this.gap = new Chart("Time gap, seconds", [make("small", {}, "above 0: car B is behind")], moved);
+    const moved = (x: number | null) => this.charts.forEach((chart) => (chart.hover = x));
+    this.charts = Array.from({ length: 4 }, () => new Chart(moved));
+    this.select.setAttribute("aria-label", "What the charts show");
+    // With the focus still on the list, the arrow keys would change the chart instead of driving the car.
+    this.select.addEventListener("change", () => this.select.blur());
+    find("telemetry").append(
+      make("div", { className: "choose" }, this.select, make("div", {}, key("a", "Car A"), key("b", "Car B")), this.advice),
+      ...this.charts.map(({ element }) => element));
+    this.show("speed");
+  }
+
+  get shown(): QuantityName {
+    return this.quantity;
+  }
+
+  show(name: QuantityName): void {
+    this.quantity = this.select.value = name;
+    const { advice, plots }: Quantity = QUANTITIES[name];
+    write(this.advice, advice);
+    this.charts.forEach(({ element }, i) => (element.hidden = i >= (plots.length || 2)));
+    this.refresh();
   }
 
   refresh(): void {
+    const quantity: Quantity = QUANTITIES[this.quantity];
+    if (quantity.plots.length === 0) return this.drawRace();
+    const onPad = this.session.cars[0].sim.track.length === 0;
+    const road = this.road(onPad ? ON_PAD : CLOSER, 50);
+    quantity.plots.forEach((plot, i) => this.drawPlot(this.charts[i], plot, road, onPad, quantity.lowest ?? false));
+  }
+
+  private drawRace(): void {
     const { cars } = this.session;
-    const from = Math.max(cars[0].trail.from, Math.max(...cars.map(({ trail }) => trail.distance)) - WINDOW);
-    const marks = this.marks(from);
+    const road = this.road(WINDOW, 300);
     const speed = (i: number) => (distance: number) => {
       const value = cars[i]?.trail.speedAt(distance) ?? null;
       return value === null ? null : value * 3.6;
     };
-    const lines = [{ colour: "#e76624", at: speed(1) }, { colour: "#338ced", at: speed(0) }];
-    this.speed.draw(from, { low: 0, high: 300, step: 100 }, lines, marks, (distance) =>
-      [0, 1].flatMap((i) => {
-        const value = speed(i)(distance);
-        return value === null ? [] : [`${"AB"[i]} ${value.toFixed(0)}`];
-      }).join("  "),
-    );
+    this.charts[0].draw("Speed, km/h", road, { low: 0, high: 300, step: 100 }, this.pair(speed), (distance) => both(speed, distance, 0));
     const gap = (distance: number) => {
       const [a, b] = cars.map(({ trail }) => trail.timeAt(distance));
       return a == null || b == null ? null : b - a;
     };
-    this.gap.draw(from, gapScale(gap, from), [{ colour: "#f2f4f7", at: gap }], marks, (distance) => {
+    this.charts[1].draw("Time gap, seconds", road, gapScale(gap, road.from), [{ colour: "#f2f4f7", at: gap }], (distance) => {
       const value = gap(distance);
       return value === null ? "" : `${value.toFixed(2)} s`;
     });
   }
 
+  private drawPlot(chart: Chart, plot: Plot, road: Road, onPad: boolean, lowest: boolean): void {
+    const { cars } = this.session;
+    const value = (i: number) => (distance: number, metres = 0) => {
+      const trail = cars[i]?.trail;
+      if (!trail) return null;
+      let found = trail.valueAt(plot, distance);
+      for (let metre = Math.floor(distance) + 1; lowest && found !== null && metre < distance + metres; metre++) {
+        found = Math.min(found, trail.valueAt(plot, metre) ?? found);
+      }
+      return found;
+    };
+    const scale = onPad ? fittedTo(plot, [value(0), value(1)], road) : plot.scale;
+    const digits = scale.step < 1 ? 2 : scale.step < 10 ? 1 : 0;
+    chart.draw(plot.title, road, scale, this.pair(value), (distance) => both(value, distance, digits));
+  }
+
+  /** Car A is drawn last, so that its line shows where both are the same. */
+  private pair(at: (car: number) => Series["at"]): Series[] {
+    return [1, 0].map((car) => ({ colour: COLOURS[car], at: at(car) }));
+  }
+
+  /** The last metres of the car in front. */
+  private road(length: number, metresPerMark: number): Road {
+    const { cars } = this.session;
+    const from = Math.max(cars[0].trail.from, Math.max(...cars.map(({ trail }) => trail.distance)) - length);
+    return { from, length, marks: this.marks(from, length, metresPerMark) };
+  }
+
   /** Turn numbers on the circuit, metres on the pad. */
-  private marks(from: number): { at: number; text: string }[] {
+  private marks(from: number, length: number, every: number): Road["marks"] {
     const lap = this.session.cars[0].sim.track.length;
     if (lap === 0) {
-      const first = Math.ceil(from / 100) * 100;
-      return Array.from({ length: WINDOW / 100 }, (_, i) => first + i * 100).map((at) => ({ at, text: at % 300 ? "" : `${at} m` }));
+      const first = Math.ceil(from / every) * every;
+      return Array.from({ length: length / every }, (_, i) => first + i * every).map((at) => ({ at, text: `${at} m` }));
     }
     const laps = Math.floor(from / lap);
     return [laps, laps + 1].flatMap((n) => this.corners.map(({ apex, number }) => ({ at: n * lap + apex, text: `T${number}` })));
   }
+}
+
+/** The values of both cars at one place. */
+const both = (at: (car: number) => (distance: number) => number | null, distance: number, digits: number) =>
+  [0, 1].flatMap((i) => {
+    const value = at(i)(distance);
+    return value === null ? [] : [`${"AB"[i]} ${value.toFixed(digits)}`];
+  }).join("  ");
+
+/** On the pad small differences are what counts, so the scale follows the data. */
+function fittedTo({ least }: Plot, values: readonly ((distance: number) => number | null)[], { from, length }: Road): Scale {
+  let [low, high] = [Infinity, -Infinity];
+  for (let distance = from; distance < from + length; distance++) {
+    for (const at of values) {
+      const value = at(distance);
+      if (value === null) continue;
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+  }
+  return low > high ? fitted(0, 0, least) : fitted(low, high, least);
 }
 
 /** Zero is always in view, and the numbers on the axis stay round. */
