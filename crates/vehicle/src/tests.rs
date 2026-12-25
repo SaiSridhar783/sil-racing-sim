@@ -643,3 +643,85 @@ fn slip_settles_after_a_brake_step() {
         }
     }
 }
+
+/// The same drive with a broken and with a healthy car.
+fn compare(
+    fault: impl Fn(&mut Car),
+    speed: f64,
+    gear: usize,
+    controls: Controls,
+    seconds: f64,
+) -> [Car; 2] {
+    let mut cars = [placed(speed, gear), placed(speed, gear)];
+    fault(&mut cars[0]);
+    for car in &mut cars {
+        for _ in 0..(seconds / DT) as u32 {
+            car.step(DT, &controls, &mut flat());
+        }
+    }
+    cars
+}
+
+#[test]
+fn a_dragging_caliper_heats_its_disc_without_pressure() {
+    let [broken, _] = compare(
+        |car| car.faults.drag[0] = 6.0,
+        50.0,
+        0,
+        Controls::default(),
+        1.0,
+    );
+    let [left, right] = [broken.wheels[0], broken.wheels[1]];
+    assert_eq!(left.bar, 0.0);
+    let hotter = left.disc_temp - right.disc_temp;
+    assert!((4.0..10.0).contains(&hotter), "{hotter}");
+}
+
+#[test]
+fn a_soft_tyre_turns_faster_than_its_partner() {
+    let [broken, _] = compare(
+        |car| car.faults.puncture[0] = 0.5,
+        50.0,
+        0,
+        Controls::default(),
+        2.0,
+    );
+    let faster = broken.wheels[0].omega / broken.wheels[1].omega - 1.0;
+    assert!((0.006..0.0085).contains(&faster), "{faster}");
+}
+
+const PULL: Controls = Controls {
+    steer: 0.0,
+    throttle: 1.0,
+    ign_cut: 0.0,
+    clutch: 1.0,
+    gear: 3,
+    pressure: [0.0; 4],
+};
+
+#[test]
+fn a_dead_cylinder_costs_a_sixth_of_the_torque() {
+    let mut cars = [placed(25.0, 3), placed(25.0, 3)];
+    cars[0].faults.cylinder = 1.0;
+    let mean = cars.map(|mut car| {
+        let mut sum = 0.0;
+        for step in 0..12_000 {
+            car.step(DT, &PULL, &mut flat());
+            sum += if step >= 4000 { car.engine_torque } else { 0.0 };
+        }
+        sum
+    });
+    let left = mean[0] / mean[1];
+    assert!((0.79..0.84).contains(&left), "{left}");
+}
+
+#[test]
+fn a_worn_clutch_lets_the_engine_run_ahead() {
+    let ahead = compare(|car| car.faults.clutch = 0.55, 25.0, 3, PULL, 0.5).map(|car| {
+        let wheels = 0.5 * (car.wheels[2].omega + car.wheels[3].omega);
+        car.engine_speed / (wheels * car.params.gear_ratios[2] * car.params.engine.final_drive)
+            - 1.0
+    });
+    assert!(ahead[0] > 0.05, "{ahead:?}");
+    assert!(ahead[1].abs() < 0.001, "{ahead:?}");
+}

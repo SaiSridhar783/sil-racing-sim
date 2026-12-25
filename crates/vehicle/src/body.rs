@@ -47,11 +47,13 @@ impl Car {
         let travel = self.wheels[wheel].travel;
         let other_side = self.wheels[wheel ^ 1].travel;
         let rate = self.travel_rate(wheel, motion.velocity);
-        let damping = p.damping[wheel] * if rate > 0.0 { BUMP } else { REBOUND };
+        let direction = if rate > 0.0 { BUMP } else { REBOUND };
+        let damping = p.damping[wheel] * direction * (1.0 + self.faults.damper[wheel]);
+        let roll_bar = p.anti_roll_bar[wheel / 2] * (1.0 - self.faults.roll_bar[wheel / 2]);
         p.static_load(wheel) - p.unsprung_mass[wheel] * GRAVITY
-            + p.wheel_rate[wheel] * travel
+            + p.wheel_rate[wheel] * (travel - self.faults.perch[wheel])
             + damping * rate
-            + p.anti_roll_bar[wheel / 2] * (travel - other_side)
+            + roll_bar * (travel - other_side)
             + BUMP_STOP[1] * (travel - BUMP_STOP[0]).max(0.0)
     }
 
@@ -65,10 +67,12 @@ impl Car {
     ) {
         let p = &self.params;
         let speed = length(motion.velocity);
-        let mut force = scale(motion.velocity, -0.5 * AIR_DENSITY * p.drag_area * speed);
+        let drag = -0.5 * AIR_DENSITY * p.drag_area * self.faults.drag_share() * speed;
+        let mut force = scale(motion.velocity, drag);
         let mut moment = [0.0; 3];
         for (axle, area) in p.downforce_area.iter().enumerate() {
-            let downforce = 0.5 * AIR_DENSITY * area * speed * speed;
+            let lost = [0.0, self.faults.wing][axle];
+            let downforce = 0.5 * AIR_DENSITY * area * speed * speed * (1.0 - lost);
             force[2] -= downforce;
             moment[1] += downforce * p.hub(2 * axle)[0];
         }

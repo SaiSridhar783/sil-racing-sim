@@ -76,13 +76,14 @@ impl Car {
         self.change_gear(dt, controls.gear);
         self.run_engine(dt, controls);
 
-        let p = &self.params;
+        let (p, faults) = (&self.params, &self.faults);
         let wheels = &self.wheels;
         // Torques here are per wheel and include `momentum`, what it would take to stop it now.
         let momentum = |i: usize| wheels[i].omega * p.wheel_inertia[i] / dt;
-        let road = |i: usize| -wheels[i].fx * p.radius[i];
+        let road = |i: usize| -wheels[i].fx * faults.rolling_radius(i, p.radius[i]);
         let rub = |i: usize, torque: f64| {
-            let capacity = p.brake_gain[i] * wheels[i].bar + contacts[i].rolling_torque;
+            let capacity =
+                faults.brake_torque(i, p.brake_gain[i], wheels[i].bar) + contacts[i].rolling_torque;
             torque - torque.clamp(-capacity, capacity)
         };
 
@@ -106,14 +107,12 @@ impl Car {
         let speed = crate::vector::length(self.velocity);
         for (i, wheel) in self.wheels.iter_mut().enumerate() {
             let [apply, release] = self.params.brake_lag;
-            let lag = if pressure[i] > wheel.bar {
-                apply
-            } else {
-                release
-            };
-            wheel.bar += (pressure[i] - wheel.bar) * follow(dt, lag);
+            let target = pressure[i] * (1.0 - self.faults.leak[i]);
+            let lag = if target > wheel.bar { apply } else { release };
+            wheel.bar += (target - wheel.bar) * follow(dt, lag);
 
-            let power = self.params.brake_gain[i] * wheel.bar * wheel.omega.abs();
+            let gain = self.params.brake_gain[i];
+            let power = self.faults.brake_torque(i, gain, wheel.bar) * wheel.omega.abs();
             let cooling = DISC_COOLING[0] + DISC_COOLING[1] * speed;
             let heat = power - cooling * (wheel.disc_temp - AIR_TEMPERATURE);
             wheel.disc_temp += dt * heat / DISC_HEAT_CAPACITY[i / 2];
@@ -151,7 +150,14 @@ impl Car {
 
         let [standstill, rise] = self.params.engine_friction;
         let friction = standstill + rise * rpm;
-        let burning = self.manifold * (1.0 - controls.ign_cut) * charge;
+        // Each cylinder fires once in a turn of the camshaft. The bad one comes first; which one it is the car cannot tell.
+        self.cycle = (self.cycle + dt * self.engine_speed / (2.0 * TAU)).fract();
+        let firing = if self.cycle * engine.cylinders < 1.0 {
+            1.0 - self.faults.cylinder
+        } else {
+            1.0
+        };
+        let burning = self.manifold * (1.0 - controls.ign_cut) * charge * firing;
         let closed = engine.idle + IDLE_VALVE_ABOVE;
         let idle = IDLE_VALVE_TORQUE * ((closed - rpm) / IDLE_VALVE_RANGE).clamp(0.0, 1.0);
         self.engine_torque =
@@ -176,7 +182,7 @@ impl Car {
             1.0 / p.efficiency
         };
         let compliance = 1.0 / p.engine.inertia + efficiency * ratio * ratio / axle_inertia;
-        let capacity = p.clutch_capacity * engagement;
+        let capacity = p.clutch_capacity * engagement * (1.0 - self.faults.clutch);
         let torque = (gap / compliance).clamp(-capacity, capacity);
         (torque, efficiency * ratio * torque)
     }

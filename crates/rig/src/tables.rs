@@ -78,10 +78,33 @@ table! {
         fault_plate = 0.0,
         /// Added to the accelerometer's x output.
         fault_ax_bias = 0.0,
+        /// Share of the anti-roll bar that is lost. 1 = a drop link is broken.
+        fault_link_front = 0.0, fault_link_rear = 0.0,
+        /// Share of the rear downforce that is lost.
+        fault_wing = 0.0,
+        /// Share of its torque one cylinder no longer makes. 1 = it does not fire.
+        fault_cylinder = 0.0,
+        /// Share of the clutch's clamping force that is lost.
+        fault_clutch = 0.0,
     } per_wheel {
         /// Wheel-speed sensor: 0 healthy, 1 dead (reads exactly 0), 2 frozen at its last reading,
-        /// 3 erratic (true reading times a new random factor 0..2 in every frame).
+        /// 3 erratic (true reading times a new random factor 0..2 in every frame),
+        /// 4 loose (erratic while the wheel moves up or down faster than 0.05 m/s).
         fault_wss = 0.0,
+        /// Pressure with which the pads still press when the brake is off, bar, 0..20.
+        fault_drag = 0.0,
+        /// Share of the brake pressure that does not reach the caliper.
+        fault_leak = 0.0,
+        /// Share of the friction between pads and disc that is lost.
+        fault_pad = 0.0,
+        /// Share of the tyre pressure that is lost, 0..0.8.
+        fault_puncture = 0.0,
+        /// How far the spring perch has unscrewed, m, 0..0.02.
+        fault_perch = 0.0,
+        /// Extra damping as a multiple of the healthy one, -1..9. 9 = the rod is bent and binds.
+        fault_damper = 0.0,
+        /// Angle by which a bent link turns the wheel to the right, rad, -0.02..0.02.
+        fault_toe = 0.0,
     }
 }
 

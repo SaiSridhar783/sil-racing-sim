@@ -9,6 +9,7 @@
 mod body;
 mod driveline;
 mod engine;
+mod faults;
 mod params;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ mod tyre;
 mod vector;
 
 pub use engine::{ENGINES, Engine};
+pub use faults::Faults;
 pub use params::CarParams;
 use vector::{Quaternion, Rotation, Vector, then, turn};
 
@@ -84,7 +86,9 @@ pub struct Wheel {
 
 #[derive(Clone, Debug)]
 pub struct Car {
+    /// The healthy car.
     pub params: CarParams,
+    pub faults: Faults,
     /// Centre of gravity, world.
     pub position: Vector,
     /// World.
@@ -116,6 +120,8 @@ pub struct Car {
     target_gear: usize,
     /// Neutral time left, s.
     shifting: f64,
+    /// Position in one turn of the camshaft, 0..1.
+    cycle: f64,
 }
 
 impl Car {
@@ -123,6 +129,7 @@ impl Car {
     pub fn new(params: CarParams) -> Self {
         Self {
             params,
+            faults: Faults::default(),
             position: [0.0; 3],
             velocity: [0.0; 3],
             attitude: [1.0, 0.0, 0.0, 0.0],
@@ -139,6 +146,7 @@ impl Car {
             manifold: 0.0,
             target_gear: 0,
             shifting: 0.0,
+            cycle: 0.0,
         }
     }
 
@@ -203,6 +211,7 @@ impl Car {
         let steer = controls.steer.clamp(-lock, lock);
         let contacts = std::array::from_fn(|i| {
             let steer = if i < 2 { steer } else { 0.0 };
+            let steer = steer - self.faults.toe[i];
             self.touch_ground(i, dt, steer, &motion, terrain)
         });
         self.turn_wheels(dt, controls, &contacts);

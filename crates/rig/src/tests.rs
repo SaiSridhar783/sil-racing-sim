@@ -177,6 +177,32 @@ fn frames_tell_the_truth_within_noise_and_bias() {
 }
 
 #[test]
+fn a_loose_sensor_fails_only_while_the_wheel_shakes() {
+    let mut sim = Sim::new(Params {
+        start_speed: 50.0,
+        ..PAD
+    });
+    sim.params.fault_wss = [4.0, 0.0, 0.0, 0.0];
+    sim.run(3.0);
+    let radius = CarParams::default().radius[0];
+    for _ in 0..500 {
+        let rim = sim.step().omega[0] * radius;
+        if let Some(wheels) = sim.heard::<WheelSpeeds>() {
+            assert!((f64::from(wheels.mps[0]) - rim).abs() < 0.15);
+        }
+    }
+    (sim.params.in_throttle, sim.params.in_brake) = (0.0, 1.0);
+    let mut wrong = 0;
+    for _ in 0..100 {
+        let rim = sim.step().omega[0] * radius;
+        if let Some(wheels) = sim.heard::<WheelSpeeds>() {
+            wrong += u32::from((f64::from(wheels.mps[0]) - rim).abs() > 4.0);
+        }
+    }
+    assert!(wrong >= 4, "{wrong} of 50 readings are nonsense");
+}
+
+#[test]
 fn sensor_faults_act_before_the_frame_is_packed() {
     let mut sim = Sim::new(Params {
         start_speed: 30.0,

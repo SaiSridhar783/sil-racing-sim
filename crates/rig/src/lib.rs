@@ -26,7 +26,7 @@ use rescue::Marshals;
 use sensors::{Inputs, Sensors, rpm};
 use tables::{Channels, Params};
 use timing::Timing;
-use vehicle::{Car, CarParams, Controls};
+use vehicle::{Car, CarParams, Controls, Faults};
 use world::{Venue, World};
 
 pub use world::TRACK_NAMES;
@@ -91,6 +91,7 @@ impl Rig {
             .step(before, p, &self.car, &self.pose, &self.world);
         self.controls = self.actuators.controls(p, &self.inputs, &self.car);
         self.actuators.tick();
+        self.car.faults = faults(p);
         let dt = TICK / f64::from(STEPS);
         for step in 1..=STEPS {
             self.car.step(dt, &self.controls, &mut self.world);
@@ -206,6 +207,22 @@ impl Rig {
             out.mu[i] = wheel.mu;
             out.surface[i] = wheel.surface.into();
         }
+    }
+}
+
+fn faults(p: &Params) -> Faults {
+    Faults {
+        drag: p.fault_drag,
+        leak: p.fault_leak,
+        pad: p.fault_pad,
+        puncture: p.fault_puncture,
+        perch: p.fault_perch,
+        damper: p.fault_damper,
+        toe: p.fault_toe,
+        roll_bar: [p.fault_link_front, p.fault_link_rear],
+        wing: p.fault_wing,
+        cylinder: p.fault_cylinder,
+        clutch: p.fault_clutch,
     }
 }
 

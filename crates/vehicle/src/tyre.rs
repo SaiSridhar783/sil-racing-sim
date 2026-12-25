@@ -50,7 +50,9 @@ impl Car {
         let normal = motion.rotation.to_body(ground.normal);
         let height = (hub_in_world[2] - ground.z) * ground.normal[2];
         let squash = p.radius[wheel] - height;
-        let load = (p.static_load(wheel) + p.tyre_stiffness[wheel] * squash).max(0.0);
+        let load =
+            (p.static_load(wheel) + p.tyre_stiffness[wheel] * squash) * self.faults.firmness(wheel);
+        let load = load.max(0.0);
         let patch = add(hub, scale(normal, -height));
 
         let heading = [steer.cos(), steer.sin(), 0.0];
@@ -62,7 +64,7 @@ impl Car {
         velocity[2] = self.hub_velocity[wheel];
         let velocity = [dot(velocity, along), dot(velocity, across)];
 
-        let rolling_torque = ground.drag * load * p.radius[wheel];
+        let rolling_torque = ground.drag * load * p.radius[wheel] * self.faults.flexing(wheel);
         let [fx, fy] = self.push(wheel, dt, velocity, load, &ground);
         let grip = add(scale(along, fx), scale(across, fy));
         Contact {
@@ -81,9 +83,9 @@ impl Car {
         load: f64,
         ground: &Ground,
     ) -> [f64; 2] {
-        let p = &self.params;
+        let (p, faults) = (&self.params, &self.faults);
         let row = &mut self.wheels[wheel];
-        let rim = row.omega * p.radius[wheel];
+        let rim = row.omega * faults.rolling_radius(wheel, p.radius[wheel]);
         let pace = velocity[0].abs().max(rim.abs()).max(SLOWEST);
         let slip = [(rim - velocity[0]) / pace, -velocity[1] / pace];
         let peak = p.peak_slip[wheel];
@@ -97,13 +99,13 @@ impl Car {
             dt,
         );
         let sensitivity = 1.0 - p.load_sensitivity * (load / p.nominal_load[wheel] - 1.0);
-        let friction = sensitivity * ground.mu * warmth(row.tyre_temp);
+        let friction = sensitivity * ground.mu * warmth(row.tyre_temp) * faults.tyre_grip(wheel);
         let most = p.peak_friction[wheel].map(|peak| peak * friction * load);
         let force = [most[0] * share[0], most[1] * share[1]];
 
         let sliding_power = (force[0] * (rim - velocity[0]) - force[1] * velocity[1]).abs();
         let cooling = COOLING[0] + COOLING[1] * velocity[0].abs();
-        let flexing_power = FLEXING * load * velocity[0].abs();
+        let flexing_power = FLEXING * load * velocity[0].abs() * faults.flexing(wheel);
         let heat = HEAT_INTO_TREAD * sliding_power + flexing_power
             - cooling * (row.tyre_temp - AIR_TEMPERATURE);
         row.tyre_temp += dt * heat / TREAD_HEAT_CAPACITY;

@@ -6,6 +6,7 @@
 
 #[derive(Debug)]
 pub struct Engine {
+    pub cylinders: f64,
     /// Beyond this the valves no longer follow the cams, rev/min.
     pub redline: f64,
     /// Where the idle valve balances friction, rev/min.
@@ -36,6 +37,7 @@ pub static ENGINES: [Engine; 7] = [FLAT_SIX, V6, V8, V10, V12, STRAIGHT_SIX, INL
 
 /// 4.2 l, 370 kW at 8000.
 const FLAT_SIX: Engine = Engine {
+    cylinders: 6.0,
     redline: 9300.0,
     idle: 1263.0,
     torque: &[
@@ -64,6 +66,7 @@ const FLAT_SIX: Engine = Engine {
 
 /// 3.0 l, 440 kW at 7250. The turbos sit between the banks, so the exhaust has a short way to them.
 const V6: Engine = Engine {
+    cylinders: 6.0,
     redline: 8000.0,
     idle: 1250.0,
     torque: &[
@@ -95,6 +98,7 @@ const V6: Engine = Engine {
 
 /// 6.2 l, 405 kW at 6800.
 const V8: Engine = Engine {
+    cylinders: 8.0,
     redline: 7500.0,
     idle: 1100.0,
     torque: &[
@@ -121,6 +125,7 @@ const V8: Engine = Engine {
 
 /// 5.2 l, 430 kW at 8000.
 const V10: Engine = Engine {
+    cylinders: 10.0,
     redline: 8500.0,
     idle: 1200.0,
     torque: &[
@@ -148,6 +153,7 @@ const V10: Engine = Engine {
 
 /// 5.9 l, 440 kW at 6750.
 const V12: Engine = Engine {
+    cylinders: 12.0,
     redline: 7500.0,
     idle: 1050.0,
     torque: &[
@@ -174,6 +180,7 @@ const V12: Engine = Engine {
 
 /// 3.0 l, 430 kW at 6300.
 const STRAIGHT_SIX: Engine = Engine {
+    cylinders: 6.0,
     redline: 7000.0,
     idle: 1100.0,
     torque: &[
@@ -203,6 +210,7 @@ const STRAIGHT_SIX: Engine = Engine {
 
 /// 2.0 l, 255 kW at 6200. A single large turbo on a small engine takes longest.
 const INLINE_FOUR: Engine = Engine {
+    cylinders: 4.0,
     redline: 6800.0,
     idle: 1200.0,
     torque: &[

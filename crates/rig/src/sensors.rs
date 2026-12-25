@@ -13,6 +13,9 @@ const RUNOUT: f64 = 0.002;
 /// Smallest speed the message can carry. A wheel that has turned never reads exactly 0.
 const SLOWEST_READING: f64 = 0.0125;
 
+/// A loose sensor loses its tooth when the wheel moves up or down further than this between two readings, m: 0.05 m/s.
+const SHAKEN: f64 = 0.0001;
+
 const IMU_BANDWIDTH: f64 = 50.0;
 /// Noise and greatest offset of acceleration, m/s², and yaw rate, rad/s.
 const IMU_NOISE: [f64; 3] = [0.05, 0.05, 0.002];
@@ -32,6 +35,8 @@ pub struct WheelSpeedSensor {
     reading: f64,
     /// Last value sent.
     sent: f64,
+    /// Suspension travel at the last reading.
+    travel: f64,
 }
 
 /// Teeth that have passed when a ring with its runout has turned by `angle`.
@@ -52,6 +57,7 @@ impl WheelSpeedSensor {
             newest_at_reading: last_edge,
             reading: omega * radius,
             sent: omega * radius,
+            travel: 0.0,
         }
     }
 
@@ -82,13 +88,16 @@ impl WheelSpeedSensor {
         self.reading
     }
 
-    /// The reading as it leaves a sensor with this `fault_wss`.
-    fn send(&mut self, now: f64, radius: f64, fault: f64, noise: &mut Noise) -> f64 {
+    /// The reading as it leaves a sensor with this `fault_wss`, on a wheel with this suspension `travel`.
+    fn send(&mut self, now: f64, radius: f64, travel: f64, fault: f64, noise: &mut Noise) -> f64 {
         let reading = self.read(now, radius);
+        let shaken = (travel - self.travel).abs() > SHAKEN;
+        self.travel = travel;
         self.sent = match fault as u8 {
             1 => 0.0,
             2 => self.sent,
             3 => reading * 2.0 * noise.uniform(),
+            4 if shaken => reading * 2.0 * noise.uniform(),
             _ => reading,
         };
         self.sent
@@ -168,7 +177,9 @@ impl Sensors {
         if due(WheelSpeeds::PERIOD_MS) {
             let mps = std::array::from_fn(|i| {
                 let fault = params.fault_wss[i];
-                self.wheels[i].send(now, car.params.radius[i], fault, &mut self.noise) as f32
+                let travel = car.wheels[i].travel;
+                self.wheels[i].send(now, car.params.radius[i], travel, fault, &mut self.noise)
+                    as f32
             });
             tx(encode(&WheelSpeeds { mps }, count(&mut self.counters[0])));
         }
