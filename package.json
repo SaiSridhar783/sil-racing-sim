@@ -1,6 +1,7 @@
 {
   "name": "sil-racing-sim",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "bun scripts/build.ts",
@@ -9,7 +10,7 @@
     "mutate": "bun src/bench/mutate.ts",
     "tune": "bun src/bench/tune.ts",
     "lap": "bun src/bench/lap.ts",
-    "pack": "bun scripts/worker.ts && bun build --compile --target=browser ./src/ui/index.html --outfile dist/sil-racing-sim.html --minify",
+    "pack": "bun scripts/worker.ts && bun build --compile --target=browser ./src/ui/index.html --outfile dist/sil-racing-sim.html --minify && bun scripts/notices.ts",
     "check": "bun scripts/check.ts"
   },
   "dependencies": {

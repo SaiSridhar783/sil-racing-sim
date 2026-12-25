@@ -50,6 +50,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build`.
 - `Ecu::new()` is the power-on reset. State that survives it breaks DET-1.
 - Every decision of the firmware marks its `Reason`, at exactly one place in the source; no control function reads a mark. A new rule gets a reason in `reasons.rs`, a sentence in `src/ui/reasons.ts` and a bench run that takes it.
+- The code is under the MIT licence. A new library in the page also goes into `scripts/notices.ts`.
 - `brands_hatch.rs` is under the ODbL (`DATA-LICENCES.md`). Never edit it by hand and never put a number of the TUMFTM database into it. The planned lap in `src/bench/reality.ts` is a measurement: no car parameter changes to improve it.
 - Bench limits come from a regulation or from the car's physics, stated in `because`. Do not move a limit to make a build pass.
 - Scenario scripts use only their arguments, so the page can replay them.

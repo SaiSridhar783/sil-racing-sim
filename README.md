@@ -85,8 +85,8 @@ The messages are in `crates/bus/src/lib.rs`.
 
 ## Licences
 
-The table of Brands Hatch, `crates/track/src/brands_hatch.rs`, contains data © OpenStreetMap contributors and © Environment Agency and is offered under the ODbL 1.0: see `DATA-LICENCES.md`. This project is not connected with the circuit or its
-owner.
+The code is under the MIT licence, see `LICENSE`. One file is not: the table of Brands Hatch, `crates/track/src/brands_hatch.rs`, contains data © OpenStreetMap contributors and © Environment Agency and is
+offered under the ODbL 1.0, see `DATA-LICENCES.md`. This project is not connected with the circuit or its owner.
 
 ## Known limits
 
