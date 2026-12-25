@@ -32,6 +32,7 @@ Both modules import `env.can_tx(id: u32, lo: u32, hi: u32)`, the low and high wo
 | `ecu_init()` | power-on reset; must clear every bit of state |
 | `ecu_can_rx(id, lo, hi)` | CAN receive interrupt |
 | `ecu_tick()` | 1 ms timer interrupt |
+| `ecu_reasons() -> *const Reasons` | optional: a table that says why the last tick did what it did (section 5) |
 
 `rig.wasm` exports (`crates/rig/src/abi.rs`): `rig_init`, `rig_step`, `rig_can_rx`, `rig_params`, `rig_channels`,
 `rig_names(t)`, `rig_names_len(t)` (t = 0 params, 1 channels, 2 track fields), `rig_track`, `rig_track_nodes`.
@@ -466,6 +467,11 @@ that slips from the very first metre is still taken for a strange engine.
 multiplied by a square wave that turns with the camshaft, and by the same wave a quarter turn later; after 200 readings, 1 s, their sum is the ripple. Limit 3 rpm. In the bench no healthy engine reaches 1.5, laps over kerbs
 included, with seeds 1 to 3. One dead cylinder makes 7 (V12 in sixth) to 50 rpm by calculation. A lost frame starts the search again.
 
+**Reasons** (`reasons.rs`). 44 lines of the firmware take a decision, and each marks it with a `Reason`, so that the page can say why the car did something. A mark is an assignment beside the branch: no control function
+reads one, and every run is bit-identical to one without them. `Ecu::reasons()` puts the marks of the last tick (one per wheel for brakes and sensors, one each for torque, clutch, gear and speed) and the 29 numbers they were
+based on into a table of 132 bytes; it is computed only when asked, and asking changes nothing. The table begins with a hash of `reasons.rs`, so that nobody reads it with the names of another version. `scripts/names.ts` writes
+the names and, for each reason, the file, the line and the code around it to `src/host/reasons.gen.ts`; a reason that is given in two places, or nowhere, stops the build.
+
 **Unit tests** cover each row above, each function's direction of action, and the small threshold errors the bench cannot see.
 
 ## 6. `rig`: sensors, actuators, driver
@@ -588,6 +594,8 @@ one, find out whether the firmware, the rig or the limit is wrong, and say which
 `bun run sil [--ecu file.wasm] [--only ABS] [--seed 2] [--same file.json]` plays every scenario on one reused `Sim`, prints one line per scenario and every failing check, writes
 `reports/sil.json`, exits 1 on failure. The report holds the fingerprint of every run; `--same` names the runs that differ from those of an earlier report, and then exits 1 too.
 
+A full run also counts the decisions the firmware has taken and exits 1 unless it has seen all 44: a reason nobody takes is a rule the bench does not test. It gets a run of its own, not an exemption.
+
 `bun run tune` breeds faster calibrations: a candidate replaces the best one only if it laps faster, dry and wet, and still meets every requirement.
 
 `bun run mutate` proves the bench can catch bugs. It first runs the unmodified source, which must pass. Each defect is one exact text replacement
@@ -654,6 +662,8 @@ out. Taking a part out is the answer.
 
 - `faults.ts` is the only catalogue: what a fault does to the car (`act`, a function of the ticks since it broke), which parts come out, and every word said about it. `case.ts` holds the rules:
   a part 30 min, a test on the pad 5, trouble codes 10, a hint 10 and then 30. A number gives the same case every time.
+- *Fault of the day* (`today.ts`): the case whose number is the date in world time, so it is the same for everybody. The browser remembers for a day whether it was solved and in how many minutes,
+  not what it was. Nothing is sent anywhere.
 - `Session.investigate` applies the fault in every tick, counted in ticks, so rewind and restart break the car again in the same way. In this scene both cars have the flat-six and the release
   firmware, and nobody can change dials, firmware or engine. A pad test is a replay with cars of its own; `Session.resume` goes back to the race where it stood.
 - *Every fault can be found.* `signs.test.ts` drives each kind for 62 s: the chart named in the catalogue shows it at least 6 % of its scale away from the healthy car on at least 100 m of road (that is
@@ -671,6 +681,11 @@ and 250 m on the pad, where their scales follow the data.
 (`#lap=...`, which never reaches a server) or a file. A lap that comes in, by link, file or drop, is checked in the same way before anybody can race it. Car B then repeats it as a silent outline
 (`Session.chase`, `Stage.ghost` = 1), with the firmware, engine and dials it was driven with; both cars can be rewound, and the ghost stays on its lap. Rewinds and slow motion are allowed and written on the lap.
 `bun run lap <file or link>` makes the same check on the command line.
+
+**Why did it do that?** A click on any chart, on a label above a car, the button *Why?* or the key Y stops the race and explains that moment: the decision in a sentence, one second around it, what the firmware believed beside
+what was true, how it knew the speed, what it decided before and after, and the line of firmware that decided. `recorder.ts` keeps the last minute of each car, a sample every 2 ms, in 6.8 MB; `reasons.ts` has a sentence for every
+reason, or it does not compile; `why-sheet.ts` is the panel. On the charts of brake pressure and engine a bar at the lower edge marks where a rule of the firmware stepped in, and a grey line on the front brakes shows what the
+driver asked for. It works in replays and for the built-in broken firmwares, whose table shows how far belief and truth are apart. During an open mystery case it stays shut, because it would name the fault.
 
 **Modes.** *Watch*: two builds or two dial settings race. *Drive*: take over car A. *Break*: faults on car B; car A stays healthy as the reference. *Prove*: run
 the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, BRK-1, LAP-1, LAP-2; the rest show a result line). *Bring your

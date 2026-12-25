@@ -48,6 +48,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - The seven engines stand in one order in `crates/vehicle/src/engine.rs`, `UPSHIFT_RPM` in `crates/rig/src/driver.rs`, `src/bench/engines.ts` and `src/ui/teardown/engines.ts`. The flat-six is index 0, sends no coding message, and its runs must stay bit-identical.
 - Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build`.
 - `Ecu::new()` is the power-on reset. State that survives it breaks DET-1.
+- Every decision of the firmware marks its `Reason`, at exactly one place in the source; no control function reads a mark. A new rule gets a reason in `reasons.rs`, a sentence in `src/ui/reasons.ts` and a bench run that takes it.
 - Bench limits come from a regulation or from the car's physics, stated in `because`. Do not move a limit to make a build pass.
 - Scenario scripts use only their arguments, so the page can replay them.
 - The page plays the bench and makes the teardown's shapes in web workers. `scripts/worker.ts` bundles them to `builds/bench-worker.js` and `builds/teardown-worker.js`; `build`, `dev` and `pack` run it first. After a change to a part file while `dev` is running, run `bun scripts/worker.ts`, or page and workers disagree.

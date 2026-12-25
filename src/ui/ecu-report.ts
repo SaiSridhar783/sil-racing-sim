@@ -36,7 +36,7 @@ export class EcuReport {
     write(this.load, `${(sim.bus.load * 100).toFixed(0)} %`);
     const kmh = (channel: "ecu_v_ref" | "speed") => (sim.get(channel) * 3.6).toFixed(0);
     write(this.speeds, `${kmh("ecu_v_ref")} km/h by the ECU, ${kmh("speed")} in truth`);
-    const codes = troubles(sim);
+    const codes = troubles(sim.get("ecu_dtc"));
     const words = codes.length > 0 ? codes : ["No trouble codes"];
     this.codes.classList.toggle("clear", codes.length === 0);
     if (words.join() !== [...this.codes.children].map((item) => item.textContent).join()) {

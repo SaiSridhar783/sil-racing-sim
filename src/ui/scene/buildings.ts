@@ -56,9 +56,6 @@ function paintSigns(): CanvasTexture {
     g.textBaseline = "middle";
     g.fillText(words, x, y);
   };
-  g.fillStyle = "#12243a";
-  g.fillRect(0, 266, 922, 108);
-  text("CIRCUIT DE LA BOUCLE", 461, 324, 66, "#f4f5f6");
   [150, 100, 50].forEach((metres, i) => {
     g.fillStyle = "#f4f4f0";
     g.fillRect(i * 256, 384, 256, 123);
@@ -248,5 +245,18 @@ export function buildCones(radius: number): BufferGeometry {
 }
 
 export const createBuildingMaterial = () => underTheSky(new MeshLambertMaterial({ map: paintSigns(), vertexColors: true }));
+
+/** Writes on the gantry over the start line. */
+export function nameGantry({ map }: MeshLambertMaterial, words: string): void {
+  const g = (map!.image as HTMLCanvasElement).getContext("2d")!;
+  g.fillStyle = "#12243a";
+  g.fillRect(0, 266, 922, 108);
+  g.fillStyle = "#f4f5f6";
+  g.font = "900 66px Arial";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(words, 461, 324);
+  map!.needsUpdate = true;
+}
 
 export const createBuildings = (geometry: BufferGeometry, material: MeshLambertMaterial) => new Mesh(geometry, material);

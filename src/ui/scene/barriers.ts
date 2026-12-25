@@ -157,8 +157,9 @@ type Kind = "tyres" | "rail" | "boards" | "none";
 /** What stands at the barrier line here. */
 function kindAt(course: Course, corners: readonly Corner[], s: number, side: 1 | -1): Kind {
   if (!course.hasBarrier({ s, n: side })) return "none";
-  const behindStart = s > course.length - 260 || s < 260;
-  if (behindStart) return "boards";
+  // The way out of the last corner and into the first one stays open.
+  const alongStart = s > Math.max(course.length - 260, corners.at(-1)!.to + 60) || s < Math.min(260, corners[0].from - 40);
+  if (alongStart) return "boards";
   // Tyres where a car that cannot turn ends up: outside a corner and some way past it.
   const corner = corners.find((c) => s > c.from - 40 && s < c.to + 60);
   const outside = corner && course.value("kappa", corner.apex) * side < 0;

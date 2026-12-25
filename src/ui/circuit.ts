@@ -1,6 +1,7 @@
 // What the page reads out of the track table: the corners by number, and points beside the road.
 
 import type { TrackTable } from "../host/sim.ts";
+import type { Circuit } from "./session.ts";
 import type { Shot } from "./stage.ts";
 
 export type Point = Shot["position"];
@@ -8,6 +9,8 @@ export type Point = Shot["position"];
 export interface Corner {
   /** Counted from the start line, from 1. */
   number: number;
+  /** For the middle of a sentence. */
+  name: string;
   /** Metres along the circuit. */
   from: number;
   to: number;
@@ -26,15 +29,29 @@ export interface Place {
 /** Gentler than this counts as straight, 1/m. */
 const STRAIGHT = 1 / 400;
 
-export function findCorners(track: TrackTable): Corner[] {
+/** Real corners have names. Their road is not made of straights and arcs, so where they begin and end comes from the survey. */
+const BRANDS_HATCH = [
+  ["Paddock Hill Bend", 112, 369], ["Druids", 552, 671], ["Graham Hill Bend", 750, 902], ["Surtees", 1149, 1335], ["Hawthorn Bend", 1963, 2125],
+  ["Westfield Bend", 2326, 2504], ["Sheene Curve", 2588, 2840], ["Stirlings Bend", 2951, 3028], ["Clark Curve", 3396, 3717],
+] as const;
+
+export function findCorners(track: TrackTable, circuit: Circuit): Corner[] {
   const s = track.column("s");
-  const bend = track.column("kappa").map((kappa) => (Math.abs(kappa) > STRAIGHT ? kappa : 0));
+  const kappa = track.column("kappa");
+  if (circuit === 2) {
+    return BRANDS_HATCH.map(([name, from, to], i) => {
+      const inside = Array.from(s.keys()).filter((node) => s[node] >= from && s[node] <= to);
+      const apex = s[inside.reduce((best, node) => (Math.abs(kappa[node]) > Math.abs(kappa[best]) ? node : best))];
+      return { number: i + 1, name, from, to, apex };
+    });
+  }
+  const bend = kappa.map((kappa) => (Math.abs(kappa) > STRAIGHT ? kappa : 0));
   const corners: Corner[] = [];
   let open: Corner | null = null;
   bend.forEach((kappa, i) => {
     if (open && Math.sign(kappa) !== Math.sign(bend[i - 1])) open = null;
     if (kappa === 0) return;
-    if (!open) corners.push((open = { number: corners.length + 1, from: s[i], to: s[i], apex: s[i] }));
+    if (!open) corners.push((open = { number: corners.length + 1, name: `turn ${corners.length + 1}`, from: s[i], to: s[i], apex: s[i] }));
     open.to = s[i];
     if (Math.abs(kappa) > Math.abs(bend[Math.round(open.apex / s[1])])) open.apex = s[i];
   });

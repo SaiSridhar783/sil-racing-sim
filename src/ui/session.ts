@@ -7,10 +7,13 @@ import type { Param } from "../host/names.gen.ts";
 import { Sim } from "../host/sim.ts";
 import { byHand, repeater, ROLLING, type Tape, tapeOf } from "../host/tape.ts";
 import { History } from "./history.ts";
+import { Recorder } from "./recorder.ts";
 import { ENGINES, type EngineSpec } from "./teardown/engines.ts";
 import { gapBetween, Trail } from "./trail.ts";
 
 export type CarIndex = 0 | 1;
+/** Value of the rig parameter `venue`: the fictional circuit or Brands Hatch. 1 is the pad. */
+export type Circuit = 0 | 2;
 export type Dial = "dial_tc" | "dial_abs";
 type Params = Readonly<Partial<Record<Param, number>>>;
 
@@ -49,6 +52,7 @@ export interface Car {
   build: Build;
   sim: Sim;
   trail: Trail;
+  recorder: Recorder;
 }
 
 /** A recorded lap, and what writes its values into car B. */
@@ -87,6 +91,7 @@ export class Session {
   /** Null during a replay, which can only start again. */
   private history: History | null = null;
   private dials = [{ ...ON }, { ...OFF }];
+  private place: Circuit = 0;
   /** Index into ENGINES, which is also the value of the rig parameter. */
   private readonly engines = [0, 0];
   private breakage: Breakage | null = null;
@@ -130,7 +135,18 @@ export class Session {
 
   /** What `Stage.setVenue` needs. */
   get venue(): Params {
-    return this.replay?.scenario.runs[0].params ?? {};
+    return this.replay?.scenario.runs[0].params ?? { venue: this.circuit };
+  }
+
+  /** Where the cars race. A case is the same for everybody. */
+  get circuit(): Circuit {
+    return this.sealed ? 0 : this.place;
+  }
+
+  /** Takes effect at the next start. A recorded lap belongs to its circuit, so it stays behind. */
+  moveTo(circuit: Circuit): void {
+    this.place = circuit;
+    this.ghost = null;
   }
 
   /** Real time not yet simulated, as seconds of simulation. */
@@ -195,6 +211,7 @@ export class Session {
     if (this.racers[1].build !== build) this.racers[1] = await this.assemble(build);
     this.ghost = { tape, repeat: repeater(tape) };
     this.engines.fill(tape.setup.engine);
+    this.place = tape.setup.venue as Circuit;
     this.enter("drive");
   }
 
@@ -225,6 +242,7 @@ export class Session {
     if (!this.history) return;
     this.owed = 0;
     this.history.rewind(seconds);
+    for (const { recorder } of this.racers) recorder.rewind();
     this.help.rewinds++;
     // A line crossed again counts again.
     this.lapOver = this.racers[0].sim.get("last_lap") > 0;
@@ -307,7 +325,7 @@ export class Session {
   }
 
   private tick(): void {
-    this.cars.forEach(({ sim, trail }, i) => {
+    this.cars.forEach(({ sim, trail, recorder }, i) => {
       const player = this.replay?.players[i];
       // A run that ends first rolls on until the other one is over.
       const playing = player !== undefined && !player.ended;
@@ -319,6 +337,7 @@ export class Session {
         sim.step();
       }
       trail.record();
+      recorder.record();
       if (playing) this.followReplay(i as CarIndex, player.ended);
     });
     if (this.scene === "drive" && !this.lapOver && this.racers[0].sim.get("last_lap") > 0) this.finishLap();
@@ -359,20 +378,24 @@ export class Session {
   private placeOnGrid(car: CarIndex): void {
     const racer = this.racers[car];
     const recorded = car === 1 ? this.chased?.setup : undefined;
-    const own = { ...SCENES[this.onRoad][car], ...this.dials[car], engine: this.sealed ? 0 : this.engines[car] };
+    const own = { ...SCENES[this.onRoad][car], ...this.dials[car], venue: this.circuit, engine: this.sealed ? 0 : this.engines[car] };
     racer.sim.reset({ params: recorded ? { ...ROLLING, ...recorded } : own });
     racer.trail = new Trail(racer.sim);
+    racer.recorder.reset();
   }
 
   private startAgain(replay: Replay): void {
     replay.brakedAt = replay.cars.map(() => null);
     replay.results = [];
     replay.players = replay.cars.map(({ sim }, i) => new Player(replay.scenario.runs[i], sim, []));
-    for (const car of replay.cars) car.trail = new Trail(car.sim);
+    for (const car of replay.cars) {
+      car.trail = new Trail(car.sim);
+      car.recorder.reset();
+    }
   }
 
   private async assemble(build: Build): Promise<Car> {
     const sim = await Sim.create({ rig: this.rig, ecu: build });
-    return { build, sim, trail: new Trail(sim) };
+    return { build, sim, trail: new Trail(sim), recorder: new Recorder(sim) };
   }
 }

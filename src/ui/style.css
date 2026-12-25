@@ -118,8 +118,8 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 #bar button[aria-pressed="true"] { background: var(--ink); color: #0c0e12; font-weight: 650; }
 
 /* Panels over the picture */
-#tower, #map, #dash, #bar { transition: opacity 0.8s; }
-.opening :is(#tower, #map, #dash) { opacity: 0; }
+#tower, #map, #venue, #dash, #bar { transition: opacity 0.8s; }
+.opening :is(#tower, #map, #venue, #dash) { opacity: 0; }
 /* Below 900 px the controls are not in the picture, and hiding them would leave a hole in the page. */
 @media (min-width: 900px) { .opening #bar { opacity: 0; } }
 
@@ -154,6 +154,13 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 #map { width: var(--map); height: var(--map); }
 #picture > #map { position: absolute; right: var(--margin); top: var(--margin); }
 #map svg { display: block; width: 100%; height: 100%; }
+#venue { position: absolute; right: var(--margin); top: calc(var(--margin) + var(--map) + 6px); width: var(--map); }
+#venue button { width: 100%; text-align: left; background: none; border-color: transparent; }
+#venue b, #venue small { display: block; }
+#credits { padding: 0 10px 8px; color: var(--quiet); font-size: 10px; line-height: 1.25; }
+#credits a { color: inherit; }
+.mystery-open #venue { display: none; }
+@media (min-width: 900px) { .sheet-open #venue { display: none; } }
 #map .a { fill: var(--a); }
 #map .b { fill: var(--b); }
 
@@ -209,12 +216,12 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
   top: 0;
   padding: 3px 9px;
   background: var(--glass);
-  border-radius: 6px;
+  border: 0;
   border-left: 5px solid var(--a);
+  border-radius: 6px;
   font-size: calc(var(--text) + 1px);
   font-weight: 650;
   white-space: nowrap;
-  pointer-events: none;
 }
 .tag.b { border-color: var(--b); }
 
@@ -239,7 +246,7 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 #telemetry { display: flex; gap: 12px; height: var(--drawer); padding: 8px var(--margin); border-top: 1px solid var(--edge); }
 #telemetry figure { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 #telemetry figure > div { flex: 1; min-height: 0; }
-#telemetry canvas { display: block; width: 100%; height: 100%; }
+#telemetry canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
 #telemetry figcaption { display: flex; gap: 12px; align-items: baseline; white-space: nowrap; overflow: hidden; }
 #telemetry .choose { flex: 0 0 176px; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: hidden; }
 #telemetry .choose > div { display: flex; gap: 12px; }
@@ -336,7 +343,8 @@ progress::-moz-progress-bar { background: var(--ink); }
 .builds button[aria-pressed="true"] { border-color: var(--ink); }
 
 /* Teardown: the race and everything about it is out of sight. */
-.teardown-open :is(#tower, #map, #messages, #dash, #telemetry, #playback, .tag) { display: none; }
+.explaining #map { display: none; }
+.teardown-open :is(#tower, #map, #venue, #messages, #dash, #telemetry, #playback, .tag) { display: none; }
 #teardown { position: absolute; inset: 0; touch-action: none; user-select: none; cursor: grab; }
 #teardown:active { cursor: grabbing; }
 #teardown.pointing:not(:active) { cursor: pointer; }
@@ -413,6 +421,26 @@ progress::-moz-progress-bar { background: var(--ink); }
 .group button[aria-pressed="true"] { background: var(--ink); color: #0c0e12; font-weight: 650; }
 .group button[aria-pressed="true"] small { color: #4a515c; }
 
+/* Why did it do that? */
+.why, .why section { grid-template-columns: minmax(0, 1fr); }
+.why summary { cursor: pointer; }
+.subjects { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.subjects button { padding: 4px 6px; }
+.subjects button:last-child { grid-area: 1 / 3 / 3 / 4; }
+.subjects button[aria-pressed="true"] { background: var(--ink); color: #0c0e12; border-color: var(--ink); }
+.because { display: grid; gap: 6px; }
+#sheet-body .because p { color: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--quiet); font-size: 11px; }
+.legend .key::before { background: var(--key); }
+.strip { display: block; width: 100%; height: 96px; touch-action: none; cursor: ew-resize; }
+.compare td, .compare thead th { text-align: right; padding-left: 8px; white-space: nowrap; }
+.compare thead th { color: var(--quiet); font-size: 11px; padding-right: 0; }
+.compare td:nth-child(4) { color: var(--quiet); }
+.source { margin: 6px 0 0; padding: 8px 0; overflow-x: auto; background: #191d26; border-radius: 7px; font: 11px / 1.5 ui-monospace, Consolas, monospace; }
+.source span, .source mark { display: block; width: max-content; min-width: 100%; padding: 0 10px; }
+.source span { color: var(--quiet); }
+.source mark { background: var(--edge); color: var(--ink); }
+
 /* Mystery */
 .case { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .case small { white-space: nowrap; font-weight: 500; }
@@ -473,5 +501,5 @@ progress::-moz-progress-bar { background: var(--ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #tower, #map, #dash, #bar { transition: none; }
+  #tower, #map, #venue, #dash, #bar { transition: none; }
 }

@@ -3,8 +3,9 @@
 import { type BufferGeometry, Group, MathUtils, Mesh, PlaneGeometry, Vector4 } from "three";
 import type { Setup, TrackTable } from "../../host/sim.ts";
 import { findCorners, type Corner } from "../circuit.ts";
+import type { Circuit } from "../session.ts";
 import { createBarrierMaterials, createBarriers } from "./barriers.ts";
-import { type Block, buildCones, buildFacilities, createBuildingMaterial, createBuildings } from "./buildings.ts";
+import { type Block, buildCones, buildFacilities, createBuildingMaterial, createBuildings, nameGantry } from "./buildings.ts";
 import { Course, type Ground, pad, type Site } from "./ground.ts";
 import { Land } from "./land.ts";
 import { paintShade, type Shade } from "./shade.ts";
@@ -130,9 +131,9 @@ export class VenueBuilder {
     this.uniforms.patchGrip.value = [params.patch1_mu ?? 1, params.patch2_mu ?? 1];
   }
 
-  circuit(track: TrackTable): Venue {
+  circuit(track: TrackTable, circuit: Circuit): Venue {
     const course = new Course(track);
-    const corners = findCorners(track);
+    const corners = findCorners(track, circuit);
     const posts = placePosts(course, corners);
     const { geometry, blocks } = buildFacilities(course, corners);
     const inView = viewTester(course, posts);
@@ -141,6 +142,8 @@ export class VenueBuilder {
     const enter = () => {
       this.uniforms.gridLine.value = course.value("line_n", -8);
       this.uniforms.circuitLength.value = course.length;
+      // No name of a real place on a sign that its owner did not put up.
+      nameGantry(this.buildings, circuit === 0 ? "CIRCUIT DE LA BOUCLE" : "GRAND PRIX LAYOUT");
       this.castShade(shade);
     };
     return { scenery, ground: course, posts, lap: course.length, enter };

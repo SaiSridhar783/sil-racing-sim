@@ -17,10 +17,12 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
   Backspace to go back 5 seconds, and take the same corner again.
 - **Send your lap.** The first clean lap after a start becomes a link or a small file. Whoever opens it races your ghost. The page drives every lap again before it counts, so the time
   is what this car really did with those inputs; a lap of 1:42 takes about 2 kB.
+- **Ask why.** Click a chart, a label above a car, or press `Y`. The race stops, and the firmware says what it decided at that moment, what it believed, what was true, and which line of its source did it.
 - **Break.** Unplug a sensor or damage the CAN bus while the car is running and see what the firmware makes of it.
 - **Prove.** Run every requirement in the page, in web workers beside the race, and watch the runs.
 - **Mystery.** Something on the orange car breaks while it drives, and nobody tells you what. Compare it with its healthy twin on the charts, test
   it on the pad, then take the car apart and pull out the part you suspect. 17 kinds of fault, and a test proves that each can be found.
+  The fault of the day is the same for everybody.
 - **Teardown.** The same car in parts, down to the screws. Take it apart, click a part to read what it does, open the engine, press Run and
   cut it open. Swap between seven engines, from an inline-four to a V12, and race the one you like: it changes power and sound.
 - **Race your own firmware.** Drop a `.wasm` on the page.
@@ -38,9 +40,9 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 Every limit states where it comes from: a braking regulation, a Formula SAE rule, or the physics of the car. The same run gives the same
 result to the last bit, in bun and in Chrome.
 
-Some numbers: 200-0 km/h in 79 m with ABS and 95 m without, dry lap 83.7 s against a theoretical 79.7 s, firmware size 23 kB.
+Some numbers: 200-0 km/h in 79 m with ABS and 95 m without, dry lap 83.7 s against a theoretical 79.7 s, firmware size 26 kB.
 
-The same firmware source also builds for a Cortex-M4F, the kind of microcontroller real ECUs use: 20 kB of flash and 0.7 kB of RAM plus
+The same firmware source also builds for a Cortex-M4F, the kind of microcontroller real ECUs use: 23 kB of flash and 0.8 kB of RAM plus
 stack, no emulated floating point, no crash paths. It has not run on real hardware yet.
 
 ## How it fits together
@@ -60,6 +62,7 @@ A firmware needs four exports and one import, in any language that compiles to W
 
 ```
 ecu_version() -> u32      ecu_init()      ecu_can_rx(id, lo, hi)      ecu_tick()      // every 1 ms
+ecu_reasons() -> address  // optional, says why the last tick did what it did
 import env.can_tx(id, lo, hi)
 ```
 

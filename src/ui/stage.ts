@@ -8,6 +8,7 @@ import { Effects } from "./scene/effects.ts";
 import { createSky, haze, reflections, SUN, SUNLIGHT } from "./scene/light.ts";
 import { COLOURS } from "./scene/livery.ts";
 import { type Venue, VenueBuilder } from "./scene/venue.ts";
+import type { Circuit } from "./session.ts";
 
 export type Camera = "tv" | "chase" | "roof" | "wheel";
 
@@ -48,7 +49,7 @@ export class Stage {
   private readonly effects = new Effects();
   private readonly cameras = new Cameras();
   private readonly builder = new VenueBuilder();
-  /** The circuit is worth keeping while the pad is shown. */
+  /** Circuits are worth keeping while something else is shown. */
   private readonly venues = new Map<string, Venue>();
   private venue: Venue | null = null;
   private shown = 0;
@@ -70,12 +71,17 @@ export class Stage {
     this.resize();
   }
 
+  /** Whether this circuit needs no building, which takes a moment. The pad never needs any worth mentioning. */
+  has(params: NonNullable<Setup["params"]>): boolean {
+    return params.venue === 1 || this.venues.has(nameOf(params));
+  }
+
   /** Builds the circuit from the car's track table, or the pad with its friction patches when there is none. */
   setVenue(sim: Sim, params: NonNullable<Setup["params"]>): void {
     this.builder.setGrip(params);
     const radius = params.pad_radius ?? 0;
-    const name = sim.track.nodes > 0 ? "circuit" : `pad ${radius}`;
-    if (!this.venues.has(name)) this.venues.set(name, sim.track.nodes > 0 ? this.builder.circuit(sim.track) : this.builder.provingGround(radius));
+    const name = nameOf(params);
+    if (!this.venues.has(name)) this.venues.set(name, sim.track.nodes > 0 ? this.builder.circuit(sim.track, (params.venue ?? 0) as Circuit) : this.builder.provingGround(radius));
     const venue = this.venues.get(name)!;
     if (venue === this.venue) return;
     if (this.venue) this.scene.remove(this.venue.scenery);
@@ -187,6 +193,8 @@ export class Stage {
     canvas.addEventListener("wheel", (event) => this.cameras.zoom(MathUtils.clamp(1 + event.deltaY * 0.001, 0.7, 1.4)), { passive: true });
   }
 }
+
+const nameOf = ({ venue = 0, pad_radius = 0 }: NonNullable<Setup["params"]>) => (venue === 1 ? `pad ${pad_radius}` : `circuit ${venue}`);
 
 /** True while the two boxes touch, seen from above: no axis of either box separates them. */
 function overlapping(a: Pose, b: Pose): boolean {

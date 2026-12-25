@@ -35,10 +35,9 @@ const TROUBLE_WORDS: Readonly<Record<(typeof TROUBLE)[number], string>> = {
   CLUTCH_SLIPS: "The clutch slips",
 };
 
-export const troubles = (sim: Sim) => {
-  const bits = sim.get("ecu_dtc");
-  return TROUBLE.filter((_, bit) => (bits >> bit) & 1).map((code) => TROUBLE_WORDS[code]);
-};
+/** `bits` = the channel `ecu_dtc`, now or at an earlier moment. */
+export const troubles = (bits: number) =>
+  TROUBLE.filter((_, bit) => (bits >> bit) & 1).map((code) => TROUBLE_WORDS[code]);
 
 const WHEELS = ["fl", "fr", "rl", "rr"] as const;
 /** Below 15 km/h a locked wheel does no harm. */

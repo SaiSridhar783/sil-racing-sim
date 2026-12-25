@@ -17,11 +17,16 @@ interface Tag {
 
 /** One line above each car with the most important thing happening to it. */
 export class Tags {
-  private readonly tags: Tag[] = ["a", "b"].map((car) => {
-    const element = make("div", { className: `tag ${car}`, hidden: true });
-    find("picture").append(element);
-    return { element, text: null, until: 0, width: 0 };
-  });
+  private readonly tags: Tag[];
+
+  /** `asked` = the visitor wants to know why. */
+  constructor(asked: (car: CarIndex) => void) {
+    this.tags = ["a", "b"].map((car, i) => {
+      const element = make("button", { type: "button", className: `tag ${car}`, hidden: true, title: "Why?", tabIndex: -1, onclick: () => asked(i as CarIndex) });
+      find("picture").append(element);
+      return { element, text: null, until: 0, width: 0 };
+    });
+  }
 
   /** `now` in real seconds, `at` = where each car's roof is in the picture. */
   refresh(now: number, cars: readonly Sim[], at: readonly ({ x: number; y: number } | null)[], shown: boolean, followed: CarIndex): void {
@@ -71,9 +76,9 @@ function shape(name: string, attributes: Record<string, string | number>): SVGEl
 
 /** The circuit from above, north up, with a dot for each car. */
 export class RoadMap {
-  private readonly dots: SVGElement[];
+  private dots: SVGElement[] = [];
 
-  constructor(track: TrackTable) {
+  show(track: TrackTable): void {
     const [x, y] = [track.column("x"), track.column("y")];
     const [left, right, bottom, top] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
     const size = Math.max(right - left, top - bottom);
@@ -91,7 +96,7 @@ export class RoadMap {
       shape("line", { x1: x[0] - across[0], y1: -y[0] - across[1], x2: x[0] + across[0], y2: -y[0] + across[1], ...line }),
       ...this.dots.toReversed(),
     );
-    find("map").append(svg);
+    find("map").replaceChildren(svg);
   }
 
   refresh(cars: readonly Sim[]): void {

@@ -2,8 +2,10 @@
 
 import type { Corner } from "./circuit.ts";
 import { find, make, write } from "./dom.ts";
+import { WHEELS } from "../bench/measures.ts";
 import { fitted, type Plot, QUANTITIES, type Quantity, type QuantityName, type Scale } from "./quantities.ts";
-import type { Session } from "./session.ts";
+import { decisionOn, type Subject } from "./reasons.ts";
+import type { CarIndex, Session } from "./session.ts";
 
 /** Metres of road shown: speed and gap, the other quantities, and those on the pad. */
 const WINDOW = 1500;
@@ -33,17 +35,27 @@ class Chart {
   private readonly canvas = make("canvas");
   private readonly readout = make("span", { className: "readout" });
   private readonly pen = this.canvas.getContext("2d")!;
+  private road: Road | null = null;
   /** Pixels from the left edge, or null when the pointer is elsewhere. */
   hover: number | null = null;
 
-  constructor(moved: (x: number | null) => void) {
+  /** `asked` = the visitor wants to know more about this place. */
+  constructor(moved: (x: number | null) => void, asked: (distance: number) => void) {
     this.canvas.setAttribute("role", "img");
     this.canvas.addEventListener("pointermove", (event) => moved(event.offsetX));
     this.canvas.addEventListener("pointerleave", () => moved(null));
+    this.canvas.addEventListener("click", ({ offsetX }) => {
+      const width = this.canvas.clientWidth - LEFT - RIGHT;
+      const share = (offsetX - LEFT) / width;
+      if (this.road && share >= 0 && share <= 1) asked(this.road.from + share * this.road.length);
+    });
     this.element = make("figure", {}, make("figcaption", {}, this.title, this.readout), make("div", {}, this.canvas));
   }
 
-  draw(title: string, { from, length, marks }: Road, scale: Scale, series: readonly Series[], readout: (distance: number) => string): void {
+  /** `marked` = whether to underline this stretch of road. */
+  draw(title: string, road: Road, scale: Scale, series: readonly Series[], readout: (distance: number) => string, marked?: (distance: number, metres: number) => boolean): void {
+    this.road = road;
+    const { from, length, marks } = road;
     if (this.title.textContent !== title) {
       write(this.title, title);
       this.canvas.setAttribute("aria-label", title);
@@ -92,6 +104,11 @@ class Chart {
       });
     }
 
+    if (marked) {
+      pen.fillStyle = "#f2f4f7";
+      for (let pixel = LEFT; pixel <= width - RIGHT; pixel++) if (marked(there(pixel), metres)) pen.fillRect(pixel, height - BOTTOM - 3, 1, 3);
+    }
+
     const { hover } = this;
     const pointed = hover !== null && hover >= LEFT && hover <= width - RIGHT;
     if (pointed) {
@@ -132,9 +149,16 @@ export class Charts {
   private readonly select = make("select", { onchange: () => this.show(this.select.value as QuantityName) },
     ...Object.entries(QUANTITIES).map(([value, { name }]) => make("option", { value }, name)));
 
-  constructor(private readonly session: Session, private readonly corners: readonly Corner[]) {
+  /** `corners` = those of the circuit the cars are on. `explain` says why the followed car did what it did. */
+  constructor(
+    private readonly session: Session, public corners: readonly Corner[],
+    private readonly followed: () => CarIndex, explain: (tick: number, subject?: Subject) => void,
+  ) {
     const moved = (x: number | null) => this.charts.forEach((chart) => (chart.hover = x));
-    this.charts = Array.from({ length: 4 }, () => new Chart(moved));
+    this.charts = Array.from({ length: 4 }, (_, i) => new Chart(moved, (distance) => {
+      const seconds = this.session.cars[this.followed()].trail.timeAt(distance);
+      if (seconds !== null) explain(Math.round(seconds * 1000), this.subjectOf(i));
+    }));
     this.select.setAttribute("aria-label", "What the charts show");
     // With the focus still on the list, the arrow keys would change the chart instead of driving the car.
     this.select.addEventListener("change", () => this.select.blur());
@@ -161,7 +185,13 @@ export class Charts {
     if (quantity.plots.length === 0) return this.drawRace();
     const onPad = this.session.cars[0].sim.track.length === 0;
     const road = this.road(onPad ? ON_PAD : CLOSER, 100);
-    quantity.plots.forEach((plot, i) => this.drawPlot(this.charts[i], plot, road, onPad, quantity.lowest ?? false));
+    quantity.plots.forEach((plot, i) => this.drawPlot(i, plot, road, onPad, quantity.lowest ?? false));
+  }
+
+  /** What the chart in this place is about, if it is one wheel or the engine. */
+  private subjectOf(place: number): Subject | undefined {
+    if (this.quantity === "engine") return "engine";
+    return (QUANTITIES[this.quantity] as Quantity).plots.length === 4 ? WHEELS[place] : undefined;
   }
 
   private drawRace(): void {
@@ -182,8 +212,14 @@ export class Charts {
     });
   }
 
-  private drawPlot(chart: Chart, plot: Plot, road: Road, onPad: boolean, lowest: boolean): void {
+  private drawPlot(place: number, plot: Plot, road: Road, onPad: boolean, lowest: boolean): void {
     const { cars } = this.session;
+    const { trail, recorder } = cars[this.followed()];
+    /** Something the recorder knows about the time the followed car took for this stretch. */
+    const during = <T>(known: (from: number, to: number) => T) => (distance: number, metres: number): T | null => {
+      const from = trail.timeAt(distance);
+      return from === null ? null : known(from, trail.timeAt(distance + metres) ?? from);
+    };
     const value = (i: number) => (distance: number, metres = 0) => {
       const trail = cars[i]?.trail;
       if (!trail) return null;
@@ -195,7 +231,13 @@ export class Charts {
     };
     const scale = onPad ? fittedTo(plot, [value(0), value(1)], road) : plot.scale;
     const digits = scale.step < 1 ? 2 : scale.step < 10 ? 1 : 0;
-    chart.draw(plot.title, road, scale, this.pair(value), (distance) => both(value, distance, digits));
+    const series = this.pair(value);
+    const subject = this.subjectOf(place);
+    const decided = subject && (this.quantity === "brakePressure" || this.quantity === "engine");
+    // The pedal feeds the front brakes directly.
+    if (this.quantity === "brakePressure" && place < 2) series.unshift({ colour: "#a7afba", at: during((from, to) => recorder.lowest(["master_bar"], from, to)) });
+    const acts = during((from, to) => recorder.acts([decisionOn(subject ?? "engine")], from, to));
+    this.charts[place].draw(plot.title, road, scale, series, (distance) => both(value, distance, digits), decided ? (distance, metres) => acts(distance, metres) ?? false : undefined);
   }
 
   /** Car A is drawn last, so that its line shows where both are the same. */

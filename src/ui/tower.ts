@@ -33,7 +33,8 @@ export class Tower {
 
   constructor(
     private readonly session: Session,
-    private readonly corners: readonly Corner[],
+    /** Of the circuit the cars are on. */
+    public corners: readonly Corner[],
     private readonly builds: readonly Build[],
     private readonly actions: TowerActions,
   ) {
@@ -126,10 +127,10 @@ export class Tower {
     const { sim, trail } = this.session.cars[car];
     if (sim.crash !== null) return "firmware crashed";
     if (sim.track.length > 0) {
-      const { number } = nearestCorner(this.corners, sim.get("s"));
-      if (isOffRoad(sim)) return `off, turn ${number}`;
+      const { name } = nearestCorner(this.corners, sim.get("s"));
+      if (isOffRoad(sim)) return `off, ${name}`;
       // On the grid every car stands still.
-      if (sim.get("speed") < 1 && trail.distance > 50) return `stopped, turn ${number}`;
+      if (sim.get("speed") < 1 && trail.distance > 50) return `stopped, ${name}`;
     }
     const braked = this.session.brakingDistance(car);
     if (braked !== null && sim.track.length === 0) return `${braked.toFixed(0)} m since braking`;

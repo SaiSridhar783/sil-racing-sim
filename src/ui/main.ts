@@ -1,5 +1,6 @@
 // The pit wall: puts the session, the picture, the sound and the panels together and runs the frame loop.
 
+import { REAL_LAPS } from "../bench/reality.ts";
 import type { Scenario } from "../bench/scenario.ts";
 import type { Build } from "../host/firmware.ts";
 import { byHand, fromLink, pack, type Tape, unpack } from "../host/tape.ts";
@@ -20,12 +21,15 @@ import { Opening, type Direction } from "./opening.ts";
 import { Caption, Dash, RoadMap, Tags } from "./overlay.ts";
 import { ProveSheet } from "./prove-sheet.ts";
 import type { QuantityName } from "./quantities.ts";
-import { Session, type CarIndex, type Dial } from "./session.ts";
+import { Session, type CarIndex, type Circuit, type Dial } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { Stage, type Camera } from "./stage.ts";
 import { TeardownSheet } from "./teardown/sheet.ts";
+import { ENGINES } from "./teardown/engines.ts";
 import type { Unit } from "./teardown/unit.ts";
 import { capitalised, carName, Tower } from "./tower.ts";
+import type { Subject } from "./reasons.ts";
+import { WhySheet } from "./why-sheet.ts";
 import { anyWheelLocked, isOffRoad } from "./words.ts";
 
 type Tab = "watch" | "drive" | "break" | "prove" | "mystery" | "teardown";
@@ -49,17 +53,16 @@ window.addEventListener("error", ({ message }) => write(find("loading"), `The pa
 const [rig, builds] = await Promise.all([openRig(), openBuiltIn()]);
 const builtIn = [...builds];
 const session = await Session.create(rig, builds[0]);
-const { track } = session.cars[0].sim;
-const corners = findCorners(track);
+const corners = findCorners(session.cars[0].sim.track, session.circuit);
 
 const stage = new Stage(find<HTMLCanvasElement>("stage"));
 const sound = new Sound();
 const driving = new Driving();
 const caption = new Caption();
-const tags = new Tags();
+const tags = new Tags((car) => explain(car, session.cars[car].sim.tick));
 const dash = new Dash();
-const map = new RoadMap(track);
-const charts = new Charts(session, corners);
+const map = new RoadMap();
+const charts = new Charts(session, corners, () => stage.followed, (tick, subject) => explain(stage.followed, tick, subject));
 const tower = new Tower(session, corners, builds, { follow, install, open, openLap: (file) => void file.arrayBuffer().then((bytes) => openLap(new Uint8Array(bytes))) });
 const sheets = {
   drive: new DriveSheet(session, {
@@ -88,6 +91,9 @@ const sheets = {
   }),
   teardown: new TeardownSheet(stage.renderer, find("teardown"), find("bench"), raceEngine),
 };
+const why = new WhySheet((car) => session.cars[car]);
+/** The race stands still while someone reads why the firmware did something. */
+let explaining = false;
 let repair: Repair | null = null;
 /** Said once per case: with a person at the wheel the two cars can no longer be compared. */
 let warned = false;
@@ -147,6 +153,8 @@ function raceEngine(engine: string): void {
 /** The cars stand somewhere else: tell everyone who remembers where they were. */
 session.onJump = () => {
   stage.ghost = session.sealed ? 0 : session.chased ? 1 : null;
+  // The moment is gone.
+  if (explaining) showSheet(false);
   session.cars.forEach((_, i) => sound.fit(i as CarIndex, session.engineOf(i as CarIndex)));
   const wanted = JSON.stringify(session.venue);
   if (session.cars.length === 1) stage.followed = 0;
@@ -160,10 +168,42 @@ session.onJump = () => {
 async function buildVenue(wanted: string): Promise<void> {
   venue = wanted;
   building = true;
+  const { track } = session.cars[0].sim;
+  if (track.length > 0) {
+    map.show(track);
+    charts.corners = tower.corners = findCorners(track, session.circuit);
+  }
+  // The page stands still while a circuit is built. First it has to say so.
+  if (!stage.has(session.venue) && !document.body.classList.contains("loading")) {
+    write(find("loading"), `Building ${CIRCUITS[session.circuit].name}`);
+    document.body.classList.add("loading");
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    document.body.classList.remove("loading");
+  }
   stage.setVenue(session.cars[0].sim, session.venue);
   stage.cut();
   await stage.prepare();
   building = false;
+}
+
+const CIRCUITS: Record<Circuit, { name: string; about: string }> = {
+  0: { name: "Circuit de la Boucle", about: "Fictional. Switch to Brands Hatch" },
+  2: { name: "Brands Hatch Grand Prix", about: "Real, from survey data. Switch back" },
+};
+
+function moveCircuit(): void {
+  session.moveTo(session.circuit === 0 ? 2 : 0);
+  if (session.scene === "replay") select("watch");
+  else restart();
+  showCircuit();
+  if (session.circuit === 2) say("Brands Hatch. A real Porsche 911 GT3 R qualified in 1:23.168 here, dry, in May 2023.");
+}
+
+function showCircuit(): void {
+  const { name, about } = CIRCUITS[session.circuit];
+  write(find("move").querySelector("b")!, name);
+  write(find("move").querySelector("small")!, about);
+  find("credits").hidden = session.circuit === 0;
 }
 
 function labelCars(): void {
@@ -333,6 +373,9 @@ function leaveTeardown(next: Tab): boolean {
 function lapNotice(car: CarIndex): string {
   const time = session.cars[car].sim.get("last_lap");
   const ghost = session.chased?.time;
+  // Against the lap of the notice on arrival, with the engine that car has.
+  const real = ghost === undefined && session.circuit === 2 && session.engineOf(car) === ENGINES[0];
+  if (real) return `${lapTime(time)}, ${Math.abs(time - REAL_LAPS[0].seconds).toFixed(1)} s ${time > REAL_LAPS[0].seconds ? "slower" : "faster"} than the real Porsche in qualifying`;
   const gap = ghost === undefined ? "" : `, ${Math.abs(time - ghost).toFixed(2)} s ${time > ghost ? "behind" : "ahead of"} the ghost`;
   return `${lapTime(time)}${gap}`;
 }
@@ -392,6 +435,7 @@ async function raceLap({ tape, build }: CheckedLap, race: boolean): Promise<void
   driving.release(session.atTheWheel);
   await session.chase(tape, build);
   tower.refreshBuilds();
+  showCircuit();
   waiting = race;
   follow(race ? 0 : 1);
   useCamera(race ? "chase" : "tv");
@@ -406,8 +450,29 @@ function takeTheWheel(): void {
   showSheet(false);
 }
 
+function explain(car: CarIndex, tick: number, subject?: Subject): void {
+  endOpening();
+  // The panel would name the fault for free.
+  if (session.sealed && sheets.mystery.current?.state === "open") return say("The ECU's own reasons open when the case is closed.");
+  // Only a person's hands: a driver's or a scenario's stay on the wheel.
+  if (driving.engaged) driving.release(session.atTheWheel);
+  if (!why.show(car, tick, subject)) return say("Only the last minute can be explained.");
+  showSheet(true);
+  explaining = driving.asleep = true;
+  document.body.classList.add("explaining");
+  write(find("sheet-title"), "Why did it do that?");
+  find("sheet-body").replaceChildren(why.element);
+}
+
 function showSheet(open: boolean): void {
+  if (explaining) {
+    explaining = false;
+    document.body.classList.remove("explaining");
+    // Whoever was driving takes the wheel again when ready.
+    if (tab === "drive") waiting = true;
+  }
   document.body.classList.toggle("sheet-open", open);
+  document.body.classList.toggle("mystery-open", tab === "mystery");
   // The keys drive the car on the road, which a test on the pad hides.
   const testing = tab === "mystery" && session.scene === "replay";
   driving.asleep = tab === "teardown" || (open && (tab === "break" || tab === "prove" || tab === "mystery")) || testing;
@@ -483,12 +548,15 @@ function rewind(): void {
   waiting = session.scene === "drive";
 }
 
+const explainNow = () => explain(stage.followed, session.cars[stage.followed].sim.tick);
+
 const SHORTCUTS: Readonly<Record<string, () => void>> = {
   Space: togglePause,
   Backspace: rewind,
   KeyC: nextCamera,
   KeyM: () => void toggleSound(),
   KeyT: toggleTelemetry,
+  KeyY: explainNow,
   Digit1: () => turnDial("dial_tc", -1),
   Digit2: () => turnDial("dial_tc", 1),
   Digit3: () => turnDial("dial_abs", -1),
@@ -521,8 +589,10 @@ find("slow").addEventListener("click", toggleSlow);
 find("rewind").addEventListener("click", rewind);
 find("restart").addEventListener("click", restart);
 find("camera").addEventListener("click", nextCamera);
+find("move").addEventListener("click", moveCircuit);
 find("telemetry-toggle").addEventListener("click", toggleTelemetry);
 find("sound").addEventListener("click", () => void toggleSound());
+find("why").addEventListener("click", explainNow);
 
 function endOpening(): void {
   if (!opening) return;
@@ -543,7 +613,7 @@ window.addEventListener("pointerdown", endOpening, { capture: true });
 document.addEventListener("visibilitychange", () => updateSound(true));
 
 function updateSound(trackside: boolean): void {
-  sound.muted = !soundOn || document.hidden || tab === "teardown" || session.paused || waiting || building || session.finished;
+  sound.muted = !soundOn || document.hidden || tab === "teardown" || session.paused || waiting || explaining || building || session.finished;
   const { cars } = session;
   // Two engines in the same place would only be louder than one.
   const hearing = cars.map((_, i) => (i === stage.ghost ? { distance: Infinity, opening: 0 } : stage.hearing(i as CarIndex)));
@@ -570,7 +640,7 @@ function direct(): Direction | null {
 function captionFor(direction: Direction | null): string {
   if (direction) return direction.caption;
   if (waiting) return `${session.chased ? `Beat ${lapTime(session.chased.time)}. ` : ""}Press an arrow key and drive.`;
-  if (session.finished) return `${session.results.map(capitalised).join(". ")}.`;
+  if (session.finished) return `${session.results.map(capitalised).join(". ")}. Why? explains any moment.`;
   if (session.paused) return "Paused";
   return stranded() ? "R puts you back. Backspace rewinds." : "";
 }
@@ -606,7 +676,7 @@ function frame(time: number): void {
 
   const direction = direct();
   session.pace = direction?.pace ?? (slow ? SLOW : 1);
-  const simulated = building || waiting ? 0 : session.advance(dt);
+  const simulated = building || waiting || explaining ? 0 : session.advance(dt);
   const cars = session.cars.map(({ sim }) => sim);
 
   stage.shot = direction?.shot ?? null;
@@ -646,6 +716,7 @@ find("lamps").append(...Array.from({ length: 5 }, () => make("i")));
 showSheet(false);
 useCamera("tv");
 labelCars();
+showCircuit();
 await buildVenue(JSON.stringify(session.venue));
 // The first pictures take longest, so a few are drawn behind the notice before the lamps start.
 building = true;
