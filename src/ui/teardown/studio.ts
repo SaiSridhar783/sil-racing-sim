@@ -8,7 +8,7 @@ import {
   OneFactor, OrthographicCamera, PerspectiveCamera, type Plane, PlaneGeometry, RedFormat, Scene, ShaderMaterial, Sphere, Vector2, Vector3,
   type WebGLRenderer, WebGLRenderTarget,
 } from "three";
-import { Livery } from "../scene/livery.ts";
+import { COLOURS, Livery } from "../scene/livery.ts";
 import { createGlass, createPaint, createSolid, createUniforms, daylight, lamps, STUDIO } from "./material.ts";
 
 export interface Studio {
@@ -17,6 +17,7 @@ export interface Studio {
   solid: Material;
   /** Windows, and casings made see-through. It casts no shadow. */
   glass: Material;
+  livery: Livery;
   /** Lacquer with the livery of scene/livery.ts, which is found through `uv`. */
   paint: Material;
   /** Everything beyond the plane disappears, and cut faces show a flat colour. */
@@ -177,7 +178,7 @@ export function createStudio(renderer: WebGLRenderer): Studio {
   scene.matrixWorldAutoUpdate = false;
   const uniforms = createUniforms();
   const domes = [lamps(PICTURES), lamps(PICTURES, true)];
-  const livery = new Livery("#338ced", "7");
+  const livery = new Livery(...COLOURS[0]);
   const [solid, glass, paint] = [createSolid(uniforms), createGlass(uniforms), createPaint(uniforms, livery.texture)];
   const overlay = { vertexShader: cover, depthTest: false, depthWrite: false };
 
@@ -433,7 +434,7 @@ export function createStudio(renderer: WebGLRenderer): Studio {
   resize();
 
   return {
-    scene, solid, glass, paint, resize,
+    scene, solid, glass, paint, livery, resize,
     cut: {
       get plane() { return plane; },
       set(next) {

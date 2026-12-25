@@ -17,6 +17,8 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
   Backspace to go back 5 seconds, and take the same corner again.
 - **Break.** Unplug a sensor or damage the CAN bus while the car is running and see what the firmware makes of it.
 - **Prove.** Run every requirement in the page, in web workers beside the race, and watch the runs.
+- **Mystery.** Something on the orange car breaks while it drives, and nobody tells you what. Compare it with its healthy twin on the charts, test
+  it on the pad, then take the car apart and pull out the part you suspect. 16 kinds of fault, and a test proves that each can be found.
 - **Teardown.** The same car in parts, down to the screws. Take it apart, click a part to read what it does, open the engine, press Run and
   cut it open. Swap between seven engines, from an inline-four to a V12, and race the one you like: it changes power and sound.
 - **Race your own firmware.** Drop a `.wasm` on the page.
@@ -25,7 +27,7 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 
 | | |
 |---|---|
-| `bun run sil` | 33 requirement scenarios: braking, traction, gears, seven engines, lost and damaged messages, dead sensors, restarts at speed, whole laps |
+| `bun run sil` | 35 requirement scenarios: braking, traction, gears, seven engines, lost and damaged messages, dead and loose sensors, worn brakes, restarts at speed, whole laps |
 | `bun run mutate` | plants 24 realistic bugs in the firmware, one at a time; the bench catches all 24 |
 | `bun run tune` | breeds faster calibrations that must still pass every requirement. In eight minutes it found 0.02 s a lap, so the hand-set values stay |
 | `bun run check` | build, types, format, lint, unit tests and the bench, side by side |

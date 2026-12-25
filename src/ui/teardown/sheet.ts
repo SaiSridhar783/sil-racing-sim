@@ -7,7 +7,9 @@ import { EngineStand } from "../sound.ts";
 import { fastener, type Fastener } from "./car.ts";
 import { ENGINES, litres } from "./engines.ts";
 import { Hands } from "./hands.ts";
+import type { Look } from "./look.ts";
 import type { System } from "./part.ts";
+import type { Unit } from "./unit.ts";
 import { AXES, type Item, type Selection, View } from "./view.ts";
 
 /** Crankshaft speeds, rev/min. */
@@ -61,6 +63,16 @@ class NameTag {
   }
 }
 
+/** A job someone gives the visitor of this tab. */
+export interface Job {
+  /** Stands above everything else in the panel. */
+  element: HTMLElement;
+  /** What can be done with the chosen part. */
+  offer(selection: Selection): readonly HTMLElement[];
+  /** Something about the picture has changed: perhaps the visitor has cleared the bench. */
+  refresh(): void;
+}
+
 export class TeardownSheet {
   readonly element = make("div");
   /** Stands where other panels have their title. */
@@ -87,6 +99,8 @@ export class TeardownSheet {
   /** What the list shows now: engine and system. */
   private listed = "";
   private carded: unknown[] = [];
+  private job: Job | null = null;
+  private readonly workplace = make("div", { className: "job", hidden: true });
 
   private readonly icon = icon();
   private readonly playing = make("span");
@@ -127,7 +141,7 @@ export class TeardownSheet {
 
     this.engines.append(button("Race this engine", () => race(this.engine), "main"));
     this.element.className = "teardown-sheet";
-    this.element.append(this.card, this.firing, this.engines, make("section", {}, make("h3", {}, "Parts"), this.totals, this.progress, this.filter, this.list));
+    this.element.append(this.workplace, this.card, this.firing, this.engines, make("section", {}, make("h3", {}, "Parts"), this.totals, this.progress, this.filter, this.list));
     this.filter.setAttribute("aria-label", "Find a part");
   }
 
@@ -145,6 +159,50 @@ export class TeardownSheet {
 
   resize(): void {
     this.view.resize();
+  }
+
+  // For whoever gives a job
+
+  /** Every job is about car B with its flat-six, fitted on the next visit. Makes no shapes: a race may be going on. */
+  take(job: Job | null): void {
+    this.job = job;
+    this.view.car = job ? 1 : 0;
+    this.view.putBack();
+    this.workplace.replaceChildren(...(job ? [job.element] : []));
+    this.workplace.hidden = job === null;
+    this.engines.hidden = job !== null;
+    if (job) {
+      this.engine = ENGINES[0].id;
+      this.stand.fit(ENGINES[0]);
+    }
+    this.renew();
+  }
+
+  show(unit: Unit): void {
+    this.view.show(unit);
+  }
+
+  select(selection: Selection): void {
+    this.view.select(selection);
+  }
+
+  /** Puts a unit on the bench, with the surface it has now. */
+  layOut(unit: Unit, look: Look | null): void {
+    this.view.layOut(unit, look);
+  }
+
+  putBack(): void {
+    this.view.putBack();
+  }
+
+  get onBench(): boolean {
+    return this.view.bench !== null;
+  }
+
+  /** What the job offers has changed. */
+  renew(): void {
+    this.carded = [];
+    this.stale = true;
   }
 
   frame(dt: number): void {
@@ -243,6 +301,7 @@ export class TeardownSheet {
   private refresh(): void {
     this.stale = false;
     const { view } = this;
+    this.job?.refresh();
     this.refreshPath();
     this.refreshCard();
     for (const row of this.engines.querySelectorAll<HTMLElement>("[data-engine]")) pressed(row, row.dataset.engine === this.engine);
@@ -304,9 +363,10 @@ export class TeardownSheet {
   private refreshCard(): void {
     const { view } = this;
     const { selected, opened, close, alone } = view;
-    const shown = [selected?.item, opened, close, alone, view.running];
+    const shown = [selected?.item, selected?.copy, opened, close, alone, view.running, view.bench];
     if (shown.every((value, i) => value === this.carded[i])) return;
     this.carded = shown;
+    this.card.hidden = view.bench !== null && !selected;
     if (!selected) {
       const hint = opened
         ? "Click a part to see what it does. Double click to look at it closely."
@@ -315,12 +375,13 @@ export class TeardownSheet {
       return;
     }
     const { system, part } = selected.item;
-    const closer = button(close ? "Step back" : "Look closer", () => (close ? view.up() : view.lookCloser()), "main");
+    const closer = button(close ? "Step back" : "Look closer", () => (close ? view.up() : view.lookCloser()), this.job ? "" : "main");
     const only = button(alone ? "Show the rest" : "Show only this", () => view.showAlone(!alone));
     this.card.replaceChildren(
       make("h3", {}, part.spec, make("small", {}, part.places.length === 1 ? "one in the car" : `${count(part.places.length)} in the car`)),
       make("p", {}, part.job),
       make("div", { className: "buttons" }, closer, only, ...(opened ? [] : [button(`Open ${system.name}`, () => view.open(system))])),
+      ...(this.job && !view.bench ? this.job.offer(selected) : []),
     );
   }
 

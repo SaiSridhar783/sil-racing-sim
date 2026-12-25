@@ -23,18 +23,28 @@ export function sheetPosition(view: "side" | "top", [x, y, z]: readonly [number,
   return [((NOSE - x) * SCALE) / SIZE, 1 - v / SIZE];
 }
 
+type Paint = readonly [colour: string, number: string];
+/** Cars A and B. */
+export const COLOURS: readonly [Paint, Paint] = [["#338ced", "7"], ["#e76624", "8"]];
+
 export class Livery {
   readonly texture: CanvasTexture;
   private readonly pen: CanvasRenderingContext2D;
   private sill = "";
 
-  constructor(private readonly colour: string, private readonly number: string) {
+  constructor(private colour: string, private number: string) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = SIZE;
     this.pen = canvas.getContext("2d")!;
     this.texture = new CanvasTexture(canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = 8;
+    this.paint();
+  }
+
+  repaint(colour: string, number: string): void {
+    if (colour === this.colour) return;
+    [this.colour, this.number] = [colour, number];
     this.paint();
   }
 

@@ -160,7 +160,7 @@ export class Charts {
     const quantity: Quantity = QUANTITIES[this.quantity];
     if (quantity.plots.length === 0) return this.drawRace();
     const onPad = this.session.cars[0].sim.track.length === 0;
-    const road = this.road(onPad ? ON_PAD : CLOSER, 50);
+    const road = this.road(onPad ? ON_PAD : CLOSER, 100);
     quantity.plots.forEach((plot, i) => this.drawPlot(this.charts[i], plot, road, onPad, quantity.lowest ?? false));
   }
 

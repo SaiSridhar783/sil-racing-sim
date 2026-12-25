@@ -15,6 +15,8 @@ export interface Voice {
   overrun: readonly [Harmonics, Harmonics];
   /** With every third ignition cut. */
   misfiring: Harmonics;
+  /** With one cylinder that never fires. */
+  limping: Harmonics;
   intake: Harmonics;
   /** What the exhaust pipes and the intake trumpets amplify, Hz. */
   pipe: number;
@@ -101,6 +103,7 @@ export function voiceOf(spec: EngineSpec): Voice {
     onLoad: [exhaust(LOW_REVS, sharp), exhaust(HIGH_REVS, sharp)],
     overrun: [exhaust(LOW_REVS, soft), exhaust(HIGH_REVS, soft)],
     misfiring: exhaust(HIGH_REVS, sharp, (ignition) => ignition % 3 !== 0),
+    limping: exhaust(HIGH_REVS, sharp, (ignition) => ignition !== 0),
     // All trumpets open into one airbox, so here no bank is louder than the other.
     intake: harmonics(layOut(spec).cylinders.map(({ fires }) => ({ angle: fires, strength: 1 })), { rise: 0.08, decay: 0.15 }),
     // Headers are a quarter wave long when the echo of a pulse is due back 120 degrees later at the redline.

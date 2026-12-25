@@ -413,6 +413,30 @@ progress::-moz-progress-bar { background: var(--ink); }
 .group button[aria-pressed="true"] { background: var(--ink); color: #0c0e12; font-weight: 650; }
 .group button[aria-pressed="true"] small { color: #4a515c; }
 
+/* Mystery */
+.case { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.case small { white-space: nowrap; font-weight: 500; }
+.how { padding-left: 1.4em; display: grid; gap: 8px; color: var(--quiet); }
+#sheet-body .driver { color: var(--ink); }
+#sheet-body .hint { color: var(--ink); border-left: 3px solid var(--quiet); padding-left: 10px; }
+.tests { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tests button { text-align: left; }
+.tests b, .tests small { display: block; }
+.kinds { display: grid; }
+.kinds button { padding: 5px 8px; margin: 0 -8px; text-align: left; background: none; border-color: transparent; border-radius: 5px; }
+.kinds button:hover, .kinds button:focus-visible { background: var(--raised); }
+.kinds small { display: block; }
+.kinds em { margin-left: 8px; color: var(--good); font-style: normal; }
+#sheet-body .job { display: grid; gap: 14px; }
+.job > div { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--edge); }
+.job details > .kinds { margin-top: 6px; }
+.finding { display: grid; gap: 8px; }
+.finding:empty { display: none; }
+#sheet-body .finding p { color: var(--ink); }
+.card .buttons { margin-top: 8px; }
+.corners { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.corners button[aria-pressed="true"] { border-color: var(--ink); font-weight: 650; }
+
 /* Side panel: the picture stays put, everything else scrolls under it. */
 @media (max-width: 899px) {
   #picture { position: sticky; top: 0; z-index: 2; height: max(260px, min(56.25vw, 58vh)); }

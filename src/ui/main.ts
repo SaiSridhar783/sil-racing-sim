@@ -9,19 +9,28 @@ import { findCorners } from "./circuit.ts";
 import { find, make, write } from "./dom.ts";
 import { DriveSheet } from "./drive-sheet.ts";
 import { Driving } from "./driving.ts";
+import type { Case } from "./mystery/case.ts";
+import type { Fault, PadTestName } from "./mystery/faults.ts";
+import { onPad, PAD_TESTS } from "./mystery/pad.ts";
+import { Repair } from "./mystery/repair.ts";
+import { MysterySheet } from "./mystery/sheet.ts";
 import { Opening, type Direction } from "./opening.ts";
 import { Caption, Dash, RoadMap, Tags } from "./overlay.ts";
 import { ProveSheet } from "./prove-sheet.ts";
+import type { QuantityName } from "./quantities.ts";
 import { Session, type CarIndex, type Dial } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { Stage, type Camera } from "./stage.ts";
 import { TeardownSheet } from "./teardown/sheet.ts";
+import type { Unit } from "./teardown/unit.ts";
 import { capitalised, carName, Tower } from "./tower.ts";
 import { anyWheelLocked, isOffRoad } from "./words.ts";
 
-type Tab = "watch" | "drive" | "break" | "prove" | "teardown";
-const TABS: readonly Tab[] = ["watch", "drive", "break", "prove", "teardown"];
-const TITLES: Record<Tab, string> = { watch: "", drive: "Drive", break: "Break car B", prove: "Prove the firmware", teardown: "Teardown" };
+type Tab = "watch" | "drive" | "break" | "prove" | "mystery" | "teardown";
+const TABS: readonly Tab[] = ["watch", "drive", "break", "prove", "mystery", "teardown"];
+const TITLES: Record<Tab, string> = {
+  watch: "", drive: "Drive", break: "Break car B", prove: "Prove the firmware", mystery: "Mystery fault", teardown: "Teardown",
+};
 
 const CAMERAS: readonly Camera[] = ["tv", "chase", "roof", "wheel"];
 const CAMERA_WORDS: Record<Camera, string> = {
@@ -53,8 +62,22 @@ const sheets = {
   drive: new DriveSheet(session),
   break: new BreakSheet(() => session.cars[1].sim),
   prove: new ProveSheet(rig, builds, watchScenario),
+  mystery: new MysterySheet(session, {
+    begin: (next) => void beginCase(next),
+    openCar,
+    tellAnswer,
+    driveYourself,
+    test: (name) => testOnPad(name, sheets.mystery.current!.fault),
+    toCircuit,
+    fitNew,
+    showChart,
+    say: (text) => say(text),
+  }),
   teardown: new TeardownSheet(stage.renderer, find("teardown"), find("bench"), raceEngine),
 };
+let repair: Repair | null = null;
+/** Said once per case: with a person at the wheel the two cars can no longer be compared. */
+let warned = false;
 
 let tab: Tab = "watch";
 /** The tab from which the visitor opened the teardown. */
@@ -77,6 +100,7 @@ function follow(car: CarIndex): void {
 }
 
 function install(car: CarIndex, build: Build): void {
+  if (session.sealed) return say("Finish the case first. Both cars need the same firmware.");
   // A broken function has to be switched on for the visitor to see it.
   if (flawOf(build) && session.electronicsOff(car)) {
     session.turnDial(car, "dial_tc", 5);
@@ -109,6 +133,7 @@ function raceEngine(engine: string): void {
 
 /** The cars stand somewhere else: tell everyone who remembers where they were. */
 session.onJump = () => {
+  stage.ghost = session.sealed ? 0 : null;
   session.cars.forEach((_, i) => sound.fit(i as CarIndex, session.engineOf(i as CarIndex)));
   const wanted = JSON.stringify(session.venue);
   if (session.cars.length === 1) stage.followed = 0;
@@ -137,7 +162,7 @@ function labelCars(): void {
 
 function watchScenario(scenario: Scenario, build: Build): void {
   endOpening();
-  driving.release(session.cars[0].sim);
+  driving.release(session.atTheWheel);
   waiting = false;
   void session.watch(scenario, build).then(() => {
     follow(0);
@@ -151,12 +176,12 @@ function select(next: Tab): void {
   if (next === "teardown") return enterTeardown();
   if (tab === "teardown" && leaveTeardown(next)) return;
   tab = next;
-  if (next !== "drive") {
-    driving.release(session.cars[0].sim);
-    waiting = false;
-  }
+  // Whoever takes the wheel of car A comes through here with the key still held.
+  if (next !== "drive" || session.sealed) driving.release(session.atTheWheel);
+  if (next !== "drive") waiting = false;
+  if (next === "mystery") return enterMystery();
   // Car B still broken would look like a fault of the firmware under test.
-  const leftBroken = next === "prove" && session.scene === "break";
+  const leftBroken = next === "prove" && (session.onRoad === "break" || session.sealed);
   if (leftBroken || (next === "watch" && session.scene !== "race")) session.enter("race");
   if (next === "drive" && session.scene !== "drive") {
     session.enter("drive");
@@ -171,11 +196,105 @@ function select(next: Tab): void {
   showSheet(next !== "watch");
 }
 
+/** A case goes on where it stands, on the road or on the pad. After another tab it starts again. */
+function enterMystery(): void {
+  if (sheets.mystery.current) {
+    if (!session.sealed) toCircuit();
+  } else {
+    if (session.scene !== "race") session.enter("race");
+    useCamera("tv");
+    follow(0);
+  }
+  showSheet(true);
+}
+
+async function beginCase(next: Case): Promise<void> {
+  driving.release(session.atTheWheel);
+  // A flaw in the firmware would be a second fault.
+  for (const car of [0, 1] as const) if (session.buildOf(car) !== builds[0]) await session.install(car, builds[0]);
+  tower.refreshBuilds();
+  warned = false;
+  repair = new Repair(next, sheets.teardown, {
+    backToRoad: () => select("mystery"),
+    fitNew,
+    showOnPad() {
+      select("mystery");
+      const { fault } = next;
+      testOnPad(fault.test, fault, fault.onPad ?? PAD_TESTS[fault.test].chart);
+    },
+    nextCase() {
+      select("mystery");
+      sheets.mystery.next();
+    },
+  });
+  sheets.teardown.take(repair);
+  session.investigate(next.breakage);
+  toCircuit();
+  if (!document.body.classList.contains("telemetry-open")) toggleTelemetry();
+  say(`${next.title}. Something on the orange car is about to break.${soundOn ? "" : " Turn the sound on (M): some faults can be heard."}`);
+}
+
+/** Back from the pad, or from another tab. */
+function toCircuit(): void {
+  driving.release(session.atTheWheel);
+  if (session.scene === "replay" && session.sealed) session.resume();
+  else if (session.scene !== "mystery") session.enter("mystery");
+  follow(1);
+  useCamera("chase");
+  showSheet(true);
+}
+
+/** Both cars do the same on the pad. `chart` = what to open; otherwise a chart the player has chosen stays. */
+function testOnPad(name: PadTestName, fault: Fault, chart?: QuantityName): void {
+  driving.release(session.atTheWheel);
+  const { title, outcome, chart: usual } = PAD_TESTS[name];
+  void session.watch(onPad(name, fault), builds[0], outcome).then(() => {
+    follow(1);
+    useCamera("chase");
+    if (chart || charts.shown === "speed") showChart(chart ?? usual);
+    showSheet(true);
+    say(`${title}: car A, the healthy one; car B, yours.`);
+  });
+}
+
+function openCar(unit?: Unit): void {
+  select("teardown");
+  if (unit) sheets.teardown.show(unit);
+}
+
+function tellAnswer(): void {
+  openCar();
+  repair!.tell();
+  sheets.mystery.fill();
+}
+
+function driveYourself(): void {
+  toCircuit();
+  showSheet(false);
+  say("Arrow keys: drive the orange car. Blue keeps its own driver.");
+}
+
+/** Out of the garage with a healthy car, to see it stay with its twin. */
+function fitNew(): void {
+  select("mystery");
+  sheets.teardown.take(null);
+  sheets.mystery.fitted = true;
+  sheets.mystery.fill();
+  session.investigate(null);
+  toCircuit();
+  say("New part fitted. Orange should stay inside the blue outline now.");
+}
+
+function showChart(name: QuantityName): void {
+  charts.show(name);
+  if (!document.body.classList.contains("telemetry-open")) toggleTelemetry();
+}
+
 /** Meanwhile the race stands still, just as it is. */
 function enterTeardown(): void {
   if (tab !== "teardown") {
     interrupted = tab;
-    driving.release(session.cars[0].sim);
+    driving.release(session.atTheWheel);
     document.body.classList.add("teardown-open");
     sheets.teardown.enter();
     tab = "teardown";
@@ -188,6 +307,7 @@ function enterTeardown(): void {
 function leaveTeardown(next: Tab): boolean {
   document.body.classList.remove("teardown-open");
   sheets.teardown.leave();
+  sheets.mystery.fill();
   if (next !== interrupted) return false;
   tab = next;
   // Whoever was driving takes the wheel again when ready.
@@ -205,7 +325,9 @@ function takeTheWheel(): void {
 
 function showSheet(open: boolean): void {
   document.body.classList.toggle("sheet-open", open);
-  driving.asleep = tab === "teardown" || (open && (tab === "break" || tab === "prove"));
+  // The keys drive the car on the road, which a test on the pad hides.
+  const testing = tab === "mystery" && session.scene === "replay";
+  driving.asleep = tab === "teardown" || (open && (tab === "break" || tab === "prove" || tab === "mystery")) || testing;
   find("sheet").hidden = !open;
   if (open && tab !== "watch") {
     if (tab === "teardown") find("sheet-title").replaceChildren(sheets.teardown.path);
@@ -256,7 +378,7 @@ async function toggleSound(): Promise<void> {
 }
 
 function turnDial(dial: Dial, change: number): void {
-  if (session.scene === "replay") return;
+  if (session.scene === "replay" || session.sealed) return;
   const car = stage.followed;
   session.turnDial(car, dial, session.dial(car, dial) + change);
   labelCars();
@@ -265,7 +387,7 @@ function turnDial(dial: Dial, change: number): void {
 }
 
 function restart(): void {
-  driving.release(session.cars[0].sim);
+  driving.release(session.atTheWheel);
   waiting = session.scene === "drive";
   session.restart();
 }
@@ -274,7 +396,7 @@ function restart(): void {
 function rewind(): void {
   if (!session.canRewind) return;
   session.rewind(REWIND_SECONDS);
-  driving.release(session.cars[0].sim);
+  driving.release(session.atTheWheel);
   waiting = session.scene === "drive";
 }
 
@@ -340,7 +462,16 @@ document.addEventListener("visibilitychange", () => updateSound(true));
 function updateSound(trackside: boolean): void {
   sound.muted = !soundOn || document.hidden || tab === "teardown" || session.paused || waiting || building || session.finished;
   const { cars } = session;
-  sound.update(cars.map(({ sim }) => sim), stage.followed, cars.map((_, i) => stage.hearing(i as CarIndex)), trackside);
+  // Two engines in the same place would only be louder than one.
+  const hearing = cars.map((_, i) => (i === stage.ghost ? { distance: Infinity, opening: 0 } : stage.hearing(i as CarIndex)));
+  sound.deadCylinder = cylinderIsDead() ? 1 : null;
+  sound.update(cars.map(({ sim }) => sim), stage.followed, hearing, trackside);
+}
+
+function cylinderIsDead(): boolean {
+  const { current, fitted } = sheets.mystery;
+  if (!session.sealed || current?.fault.kind !== "ignition coil") return false;
+  return session.scene === "replay" || (!fitted && session.cars[1].sim.tick >= current.breaksAt);
 }
 
 function direct(): Direction | null {
@@ -380,10 +511,14 @@ function frame(time: number): void {
     return;
   }
 
-  driving.apply(session.cars[0].sim, dt);
+  driving.apply(session.atTheWheel, dt);
   if (driving.engaged) {
     if (session.scene === "drive") waiting = false;
-    else takeTheWheel();
+    else if (session.scene !== "mystery") takeTheWheel();
+    else if (!warned) {
+      warned = true;
+      say("You drive orange now, and blue keeps its own driver. Compare left with right, not orange with blue.");
+    }
   }
 
   const direction = direct();
@@ -397,10 +532,11 @@ function frame(time: number): void {
 
   document.body.classList.toggle("opening", direction !== null && !direction.overlay);
   caption.refresh(now(), captionFor(direction), direction?.lamps ?? null);
-  tags.refresh(now(), cars, [stage.tag(0), stage.tag(1)], direction?.tags ?? true, stage.followed);
+  tags.refresh(now(), cars, [stage.ghost === 0 ? null : stage.tag(0), stage.tag(1)], direction?.tags ?? true, stage.followed);
   dash.refresh(cars[stage.followed], stage.followed);
   map.refresh(cars);
   if (tab === "break") sheets.break.listen();
+  if (tab === "mystery") sheets.mystery.listen();
   if (time - lastPanel > PANEL_MS) {
     lastPanel = time;
     refreshPanels();
@@ -414,6 +550,7 @@ function refreshPanels(): void {
   charts.refresh();
   if (tab === "drive") sheets.drive.refresh();
   if (tab === "break") sheets.break.refresh();
+  if (tab === "mystery") sheets.mystery.refresh();
 }
 
 new ResizeObserver(() => {

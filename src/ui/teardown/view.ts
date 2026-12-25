@@ -1,7 +1,9 @@
 // The teardown picture: which parts are in it, where they are, how the camera sees them and what the visitor points at.
 
 import { Box3, BufferGeometry, InstancedMesh, type Material, MathUtils, Matrix4, MeshBasicMaterial, Plane, Scene, Sphere, Vector3, type WebGLRenderer } from "three";
+import { COLOURS } from "../scene/livery.ts";
 import { fittedSystems, fixedSystems, shapesOf, sizesOf } from "./car.ts";
+import { type Look, wear } from "./look.ts";
 import { Lookout } from "./lookout.ts";
 import { Finder, Fire, Highlight, type Hit } from "./marks.ts";
 import { Orbit } from "./orbit.ts";
@@ -9,6 +11,7 @@ import { type Level, type Packed, STRAY, unpack } from "./pack.ts";
 import { type Part, type Place, progress, type System } from "./part.ts";
 import type { Sizes } from "./sizes.ts";
 import { createStudio, ONLY, type Studio } from "./studio.ts";
+import { holds, type Unit } from "./unit.ts";
 import type { Answer, Order } from "./worker.ts";
 import { nameOf, Workshop } from "./workshop.ts";
 
@@ -77,10 +80,15 @@ export class View {
   /** The camera is at the selected part. */
   close = false;
   running = false;
+  /** Whose colours the car wears: car A or car B. */
+  car: 0 | 1 = 0;
   /** Crankshaft speed, rev/min. */
   speed = 60;
   crank = 0;
   cut: Cut | null = null;
+  /** Taken out of the car: all that is shown, as it looks after what went wrong with it. */
+  bench: Unit | null = null;
+  private benchLook: Look | null = null;
   /** 1 while it comes apart by itself, -1 while it goes together. */
   playing: 1 | -1 | 0 = 0;
 
@@ -145,6 +153,7 @@ export class View {
       this.studio.scene.add(this.parts);
       this.engine = "";
     }
+    this.studio.livery.repaint(...COLOURS[this.car]);
     if (this.engine === engine) this.orderShapes();
     else this.fit(engine);
     this.resize();
@@ -260,7 +269,24 @@ export class View {
     mesh.userData.simplest = shape.levels.at(-1);
     this.finder.register(mesh, item.id);
     Object.assign(item, { mesh, levels: shape.levels });
+    this.dress(item);
     this.parts.add(mesh);
+  }
+
+  /** Gives a mesh the surface it has now: worn on the bench, clean everywhere else. */
+  private dress(item: Item): void {
+    if (!item.mesh) return;
+    const shape = this.shapes.get(nameOf(item.order))!;
+    const worn = this.benchLook !== null && this.onBench(item);
+    const { geometry } = item.mesh;
+    if (geometry.attributes === shape.attributes && !worn) return;
+    // Frees what belongs to this surface alone. Shared corners go to the graphics card once more.
+    geometry.dispose();
+    geometry.attributes = worn ? { ...shape.attributes, ...wear(shape, this.benchLook!) } : shape.attributes;
+  }
+
+  private onBench(item: Item): boolean {
+    return this.bench !== null && item.part.places.some((_, copy) => holds(this.bench!, item, copy));
   }
 
   private discard(item: Item): void {
@@ -273,8 +299,47 @@ export class View {
 
   // Going deeper and coming back
 
+  /** Shows a unit where it sits. */
+  show(unit: Unit): void {
+    const find = (item: Item) => item.part.places.findIndex((_, copy) => holds(unit, item, copy));
+    const item = unit.parts.map((name) => this.items.find((each) => each.part.name === name && find(each) >= 0)).find((each) => each !== undefined);
+    if (!item) return;
+    this.open(item.system);
+    this.select({ item, copy: find(item) });
+  }
+
+  /** Puts a unit on the bench, alone. */
+  layOut(unit: Unit, look: Look | null): void {
+    this.putBack();
+    this.opened = this.systems.find(({ id }) => id === unit.system)!;
+    this.goal.system = this.now.system = 0;
+    this.playing = 0;
+    this.group = this.selected = this.cut = null;
+    this.alone = this.close = this.running = false;
+    [this.bench, this.benchLook] = [unit, look];
+    for (const item of this.items) if (this.onBench(item)) this.dress(item);
+    this.arrange();
+    this.fly();
+    this.orderShapes();
+  }
+
+  /** Clears the bench. Returns whether something lay on it. */
+  putBack(): boolean {
+    if (!this.bench) return false;
+    const laid = this.items.filter((item) => this.onBench(item));
+    this.bench = this.benchLook = null;
+    laid.forEach((item) => this.dress(item));
+    this.goal.system = this.now.system = 0;
+    this.playing = 0;
+    this.selected = null;
+    this.arrange();
+    this.fly();
+    return true;
+  }
+
   /** Opens a system, or goes back to the whole car. */
   open(system: System | null): void {
+    this.putBack();
     if (system !== this.opened) {
       this.goal.system = this.now.system = 0;
       this.playing = 0;
@@ -290,6 +355,7 @@ export class View {
   }
 
   showGroup(system: System, group: string): void {
+    this.putBack();
     if (system !== this.opened) this.open(system);
     this.group = group;
     this.alone = this.close = false;
@@ -310,6 +376,7 @@ export class View {
 
   /** Goes one step back towards the whole car. Returns false when it is there already. */
   up(): boolean {
+    if (this.putBack()) return true;
     if (this.close || this.alone) {
       this.close = this.alone = false;
       this.arrange();
@@ -593,6 +660,7 @@ export class View {
 
   private isShown(item: Item): boolean {
     const { system, part } = item;
+    if (this.bench) return this.onBench(item);
     const chosen = item === this.selected?.item;
     if (this.alone) return chosen;
     // Out of sight or not, its highlight shines through what is in front of it.
@@ -704,7 +772,13 @@ export class View {
   }
 
   /** Where a copy is now, in the axes of the car. */
-  private placed({ part, system }: Item, copy: number): Matrix4 {
+  private placed(item: Item, copy: number): Matrix4 {
+    const { part, system } = item;
+    if (this.bench && !holds(this.bench, item, copy)) {
+      // Shrunk to nothing inside another one, it is neither seen nor in the way of the camera.
+      const first = part.places.findIndex((_, other) => holds(this.bench!, item, other));
+      return first < 0 ? new Matrix4().makeScale(0, 0, 0) : this.placed(item, first).scale(NOTHING);
+    }
     const place = part.places[copy];
     const apart = system === this.opened ? progress(this.now.system, place.away.length(), this.farthest.parts.get(system)!) : 0;
     const at = typeof place.at === "function" ? place.at(this.crank, apart) : place.at.clone();
@@ -734,5 +808,7 @@ export class View {
 
 /** Everything about the renderer that the studio or this view may touch. */
 const SETTINGS = ["toneMapping", "toneMappingExposure", "outputColorSpace", "autoClear", "clippingPlanes", "localClippingEnabled"] as const;
+
+const NOTHING = new Vector3();
 
 const outOf = (system: System, place: Place) => place.out ?? new Vector3(...system.out);

@@ -133,6 +133,7 @@ class Engine {
   private readonly onLoad: readonly Tone[];
   private readonly overrun: readonly Tone[];
   private readonly misfiring: Tone;
+  private readonly limping: Tone;
   private readonly intake: Tone;
   private readonly turbos: Turbos | null;
   private readonly air: GainNode;
@@ -165,6 +166,7 @@ class Engine {
     this.onLoad = voice.onLoad.map((harmonics) => tone(harmonics, mix));
     this.overrun = voice.overrun.map((harmonics) => tone(harmonics, mix));
     this.misfiring = tone(voice.misfiring, mix);
+    this.limping = tone(voice.limping, mix);
     this.intake = tone(voice.intake, trumpets);
     // No two ignitions are alike; without this the engine is an organ.
     const unevenness = new GainNode(context, { gain: 0.2 });
@@ -186,7 +188,8 @@ class Engine {
     this.volume.connect(output);
   }
 
-  update(car: Car, now: number, pitch: number, volume: number): void {
+  /** `limping` = one cylinder does not fire. */
+  update(car: Car, now: number, pitch: number, volume: number, limping = false): void {
     const { redline, openness } = this.voice;
     const rpm = car.get("rpm");
     const cut = car.get("ign_cut");
@@ -203,7 +206,9 @@ class Engine {
     const misfire = gear > 0 ? Math.min(1, 1.6 * cut) * Math.min(1, 10 * (1 - cut)) : 0;
     this.frequency = (pitch * rpm) / 120;
     glide(this.cycles.offset, this.frequency, now);
-    blend(this.onLoad, 0.9 * load * (1 - misfire));
+    const pulling = 0.9 * load * (1 - misfire);
+    blend(this.onLoad, limping ? 0 : pulling);
+    glide(this.limping.level, limping ? pulling : 0, now);
     blend(this.overrun, 0.2 * (1 - load));
     glide(this.misfiring.level, 0.8 * misfire, now);
     // Behind a compressor the trumpets cannot be heard.
@@ -226,7 +231,7 @@ class Engine {
   /** Makes way for another engine: fades out and lets go of everything. */
   retire(now: number): void {
     this.silence(now);
-    const tones = [...this.onLoad, ...this.overrun, this.misfiring, this.intake, ...(this.turbos?.whistles ?? [])];
+    const tones = [...this.onLoad, ...this.overrun, this.misfiring, this.limping, this.intake, ...(this.turbos?.whistles ?? [])];
     for (const { source } of tones) source.stop(now + 0.3);
     this.cycles.stop(now + 0.3);
     this.cycles.onended = () => {
@@ -323,6 +328,8 @@ interface Graph {
 
 export class Sound {
   muted = false;
+  /** The car with a cylinder that does not fire. */
+  deadCylinder: 0 | 1 | null = null;
   private graph: Graph | null = null;
   private readonly specs: [EngineSpec, EngineSpec] = [ENGINES[0], ENGINES[0]];
 
@@ -360,7 +367,7 @@ export class Sound {
       }
       const pitch = trackside ? SPEED_OF_SOUND / (SPEED_OF_SOUND + clamp(hearing[i].opening, -100, 100)) : 1;
       const volume = 1 / (1 + hearing[i].distance / (i === followed ? 80 : 8));
-      engines[i].update(cars[i], now, pitch, volume);
+      engines[i].update(cars[i], now, pitch, volume, i === this.deadCylinder);
       if (i === followed) surroundings.update(cars[i], now, pitch, volume);
     }
     keepOpen(master.gain, this.muted ? 0 : VOLUME, now);

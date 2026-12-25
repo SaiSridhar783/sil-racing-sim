@@ -7,7 +7,8 @@ import { MESSAGE, type Param } from "../../host/names.gen.ts";
 import type { Setup } from "../../host/sim.ts";
 import type { QuantityName } from "../quantities.ts";
 import { BURNT, DIRTY, GLAZED, type Look, OILY } from "../teardown/look.ts";
-import { type Unit, WHERE } from "../teardown/unit.ts";
+import type { Part, System } from "../teardown/part.ts";
+import { holds, type Unit, WHERE } from "../teardown/unit.ts";
 
 export type PadTestName = "brake" | "pull" | "straight" | "swerve";
 /** A chart, or the ECU's own trouble codes. */
@@ -341,6 +342,13 @@ export const FAULTS: readonly Fault[] = [
   ...(["rl", "rr"] as const).map(toeLink),
   ...ONCE,
 ];
+
+/** Everything that can break in the game, once each. */
+export const KINDS: readonly Fault[] = [...Map.groupBy(FAULTS, ({ kind }) => kind).values()].map(([first]) => first);
+
+/** A fault of the unit that this copy of a part belongs to, or null if it never breaks in this game. */
+export const faultAt = (item: { system: System; part: Part }, copy: number): Fault | null =>
+  FAULTS.find(({ at }) => holds(at, item, copy)) ?? null;
 
 /** "front left damper", "front anti-roll bar link", "alternator" */
 export function nameOf({ kind, at: { corners } }: Fault): string {

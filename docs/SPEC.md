@@ -232,7 +232,27 @@ axle first; 200-0 km/h takes 77 m at ideal slip and 96 m with locked wheels; top
 | Full throttle in third: torque after 0.15 s without turbo and with one; after 1.5 s; boost 0.2 s after lifting | > 95 %, 40-75 %; 97-103 %; < 40 % |
 | Locked-wheel stop is longer than the ideal-slip stop | > 10 % |
 | Over a crest the car unloads, through a dip it loads up, by m v² kappa_v | 5 % |
+| 6 bar of dragging caliper for 1 s at 50 m/s; half the air gone; one cylinder of six dead; clutch at 45 % | disc 4-10 K hotter than its partner at 0 bar; that wheel turns 0.6-0.85 % faster; 79-84 % of the torque; engine more than 5 % ahead of the wheels |
 | Brake torque step to half the peak force at 3, 10, 30 m/s in neutral, and at 3 and 10 m/s in first: oscillation of slip after 150 ms, trend removed, against the first swing | < 5 % |
+
+**Faults** (`faults.rs`). `Car::faults` says what is broken; zero everywhere is a healthy car, and then every run is bit-identical to one without this code. So a fault multiplies by
+1 - x or 1 + x, subtracts x, or takes the larger of two pressures. It never adds x: -0 + 0 is +0, and the fingerprint sees that bit.
+
+| fault | what changes |
+|---|---|
+| dragging caliper x bar | torque from max(bar, x); the disc heats with it |
+| leaking hose x | caliper target · (1 - x) |
+| glazed pads x | torque and disc heat · (1 - x) |
+| puncture x | tyre stiffness · (1 - 0.8 x), rolling radius · (1 - 0.015 x), grip · (1 - 0.25 x), rolling resistance and flexing heat · (1 + 2 x) |
+| loose spring perch x m | spring force from travel - x |
+| seized damper x | damping · (1 + x) |
+| bent link x rad | wheel angle - x, so a positive x turns the wheel to the right |
+| broken drop link x, per axle | anti-roll bar · (1 - x) |
+| loose wing x | rear downforce · (1 - x), drag · (1 - 0.25 x) |
+| dead cylinder x | combustion torque · (1 - x) while that cylinder's share of two crank turns lasts |
+| worn clutch x | clutch capacity · (1 - x) |
+
+The constants are assumptions: the carcass carries 20 % of a tyre's stiffness, the wing makes a quarter of the drag.
 
 ## 4. `track`: the circuit
 
@@ -449,7 +469,8 @@ inside the 0.25 ms step, never rounded to it. At each 2 ms sample, if edges have
 tooth / time since the newest edge), never below 0.0125 m/s. A locked wheel therefore reads 4.5 m/s after 10 ms and 0.45 m/s after
 100 ms; exactly 0 means a dead sensor or a wheel that has not turned since power-on. `rig_init` at speed starts from the true speed, with
 the last edge placed in the past to match. Runout 0.2 % once per turn. *IMU*: 50 Hz filter, noise (0.05 m/s², 0.002 rad/s), seeded bias (up to
-0.05 m/s², 0.002 rad/s). *Pedals, rpm, plate*: noise of one bit. Sensor faults act here, before the CRC.
+0.05 m/s², 0.002 rad/s). *Pedals, rpm, plate*: noise of one bit. Sensor faults act here, before the CRC. A loose wheel sensor (`fault_wss` 4) sends nonsense while its wheel
+moves up or down faster than 0.05 m/s, and the truth otherwise.
 
 **Actuators.** Caliper target = driver's own line pressure, lowered to `limit_bar` where the wheel's `active` bit is set. No valid `BrakeCmd`
 for 20 ms: valves open, plain brakes. No valid `TorqueCmd` for 20 ms: throttle springs shut, gear and clutch stay as they are. Before
@@ -525,12 +546,14 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 | WSS-1 A dead sensor does not release that brake | 200 km/h stops: FL dies at the pedal, FR 0.3 s later, RL 1 s earlier, RR at the pedal; one healthy; FL at the pedal, wet; R 80 m to the left at 28 m/s, healthy and with RL failing 0.5 s before the pedal | each: distance <= 1.25 x healthy; its bar >= 0.6 x its axle partner from 150 ms after the fault; lock <= 100 ms; its own code within 100 ms; wet and bend: lock and, in the bend, distance as above | R13-H 4.2; the bend unloads the inner rear wheel, which what the outer one stands would lock unseen; 55 m/s to 0 in one sample is 25 times what the brakes can do, so it is detectable at once; all four wheels, or a wrong index passes |
 | WSS-2 A frozen sensor is found and ABS still works | same timing, fault 2 | same, lock <= 150 ms, code within 250 ms | wrong only once the car has slowed 3 % (0.1 s at 2 g), then 100 ms, then the slow task |
 | WSS-3 Two dead sensors mean plain brakes | A both fronts dead 1.5 s before the pedal; B FR erratic from 0.3 s into the stop; C healthy | A mean front bar >= 100, both codes within 100 ms; B code within 100 ms, distance <= 1.25 x C | section 5; R13-H 4.2 |
+| WSS-4 A loose sensor is found when it matters | A FL loose from 1 s before the pedal; B healthy | no code before the pedal; code within 150 ms after it; lock <= 100 ms; distance <= 1.25 x B | on a smooth road a loose sensor reads as well as a tight one; 100 ms as in WSS-3 plus 50 ms until the wheel moves |
 | PWR-1 Survives a restart at speed | A 250 km/h full throttle, rebootEcu(100) at 1 s; B 200 km/h stop; C same, rebootEcu(100) 0.5 s after the pedal; D as C, grip 0.6, rebootEcu(300) | A stays in sixth, rpm <= 9000, torque > 200 N m within 300 ms of power returning; C distance <= 1.25 x B; C, D no lock > 100 ms from 150 ms after power returns | first gear at 250 km/h is 24277 rpm; locked wheels read zero, which is not standstill |
 | ETC-1 Cuts the ignition when the throttle jams open | 45 m/s, full throttle, fault_plate at 1.4 s, pedal to 20 % at 1.5 s | torque <= 0 from 1.8 s on | Formula SAE IC.4.7 allows 1 s |
 | ENG-1 Holds the rev limit of every engine | engines 1 to 6, each: first gear, full throttle from 10 m/s, mu 0.05 from x 12 m, TC 0, 3 s | rpm <= redline; mean of the last second >= redline - 600 | the limiter closes at redline - 300 and begins 200 earlier; the V6 with free wheels gains 40 rpm/ms, times 10 ms of loop |
 | ENG-2 Refuses and takes downshifts for every engine | engines 1 to 6, each: 245 km/h, a down pull every 250 ms from 0.2 s, 35 % pedal from 1.0 s until 50 km/h | rpm <= redline - 300; gear <= 2 at 50 km/h | as REV-1 |
 | ENG-3 Launches and corners with every engine | engines 1 to 6, each: grid at start_s -8, 18 s, into the esses | 100 km/h within 4.9 s; rear slip > 0.24 for <= 150 ms; never off the road; no trouble code | the inline-four pulls first gear with 7.5 m/s², 3.7 s to 100 km/h, plus a third |
 | ENG-4 Survives a coding that is damaged or missing | engine 6 without coding: first gear flat out, standing start, 200 km/h stop against one with coding; engine 2 flat out: half of the codings corrupted; unplugged from 0.5 s; rebootEcu(100) at 250 km/h | no coding: rpm <= redline, WRONG_ENGINE within 400 ms, mean of the last second >= redline - 600, stop <= 1.05 x; damaged and unplugged later: rpm <= redline - 250, no code in the end; restart: no code, torque > 200 N m within 300 ms | 9000 rpm would destroy an engine built for 6800; 250 ms of patience plus the report |
+| BRK-1 Copes with a brake that is not what it was | A FL pads glazed 0.5; B healthy; C FL loses half its pressure; D RL drags 10 bar, wet; E healthy, wet | distance A, C <= 1.2 x B, D <= 1.2 x E; lock <= 100 ms; heading <= 15 deg | half a front brake is a sixth of the braking, 1 / (1 - 1/6) = 1.2; ABS works out the grip from the pressure it believes is there |
 | DIAL-1 A higher dial intervenes earlier | 200 km/h stops at ABS 2 and 10; full throttle from 10 m/s, wet, at TC 2 and 10 | mean slip at 2 exceeds that at 10 by >= 0.02 in both pairs | nothing else notices a reversed dial |
 | LAP-1 Flying lap, dry | circuit, start_s -300, start_speed 50 (a standing start would cross the line too slowly for a flying lap) | last_lap_valid 1; last_lap from 1.00 to 1.06 x ideal_lap | drv_push 0.96 costs 1.027 on a point-mass lap, plus 3 % for human lag and shifts; under 1.00 car and line disagree about grip; the laps are the only runs past 65.5 s, where a 16-bit ms timer wraps |
 | LAP-2 Flying lap, wet | A as LAP-1, grip 0.6; B same at drv_push 0.8 for 130 s | A same, up to 1.07; A, B no trouble code | 1.036 on the same calculation; in B the rear right wheel repeats itself for 60 ms in turn 1 of the second lap, like a frozen sensor |
@@ -581,11 +604,30 @@ charts, gap and laps. Dials, firmware and faults keep their present setting, so 
 **Engines.** `Session.fitEngine(car, id)` puts one of the seven engines into a car and sends both back to the grid; `engineOf(car)` says which one it has. The engine stays through
 rewind, scene changes and new firmware. The timing tower names it unless it is the flat-six, and the rev bar on the dash ends at its redline (channel `redline`).
 
+**Mystery fault** (`src/ui/mystery`), the fifth tab. Orange car B gets one of 44 faults of 16 kinds while it drives; blue car A is the same car with the same driver and no fault, drawn as an
+outline (`Stage.ghost`) and silent. Until the fault both are bit-identical. The player reads charts, asks the ECU, drives, or repeats one of four tests on the pad, then opens the car and takes a part
+out. Taking a part out is the answer.
+
+- `faults.ts` is the only catalogue: what a fault does to the car (`act`, a function of the ticks since it broke), which parts come out, and every word said about it. `case.ts` holds the rules:
+  a part 30 min, a test on the pad 5, trouble codes 10, a hint 10 and then 30. A number gives the same case every time.
+- `Session.investigate` applies the fault in every tick, counted in ticks, so rewind and restart break the car again in the same way. In this scene both cars have the flat-six and the release
+  firmware, and nobody can change dials, firmware or engine. A pad test is a replay with cars of its own; `Session.resume` goes back to the race where it stood.
+- *Every fault can be found.* `signs.test.ts` drives each kind for 62 s: the chart named in the catalogue shows it at least 6 % of its scale away from the healthy car on at least 100 m of road (that is
+  4 pixels of the smallest drawer), or the ECU sets a code. The same holds on the pad, and against the fault it is most easily taken for. Least road in the present build: 221 m, the alternator.
+  A wing that loses more than 0.42 of its downforce makes the driver spin, so it loses 0.40.
+- *In the garage* `TeardownSheet.take` accepts a `Job`; it knows nothing of cases. `View.layOut` shows one unit alone, with the surface it has after what went wrong (`look.ts` changes bytes of colour,
+  roughness, dirt and heat, never a shape). `unit.ts` finds the corner of a part from where it sits. During a job the car wears the colours of car B.
+- *Measured* in headless Chrome at 1366x768: 95 % of the race's frames within 18.1 ms before a visit to the garage and 16.8 ms after it, no worker left alive; the suspension is complete 9 s after a click.
+
+**Telemetry.** The drawer (key T) shows speed and time gap, or one quantity for all four wheels or both axles: brake pressure, disc and tyre temperature, suspension travel, body lean, slip, wheel load, engine,
+steering on the straight. `quantities.ts` lists them. `Trail` keeps 28 channels for each of the last 2048 m, engine torque as its mean over a metre. The charts show 1500 m for speed and gap, 600 m for the others
+and 250 m on the pad, where their scales follow the data.
+
 **Modes.** *Watch*: two builds or two dial settings race. *Drive*: take over car A. *Break*: faults on car B; car A stays healthy as the reference. *Prove*: run
-the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, LAP-1, LAP-2; the rest show a result line). *Bring your
+the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, BRK-1, LAP-1, LAP-2; the rest show a result line). *Bring your
 own*: each build name in the timing tower is a button that opens a file picker and accepts a dropped `.wasm`.
 
-**Teardown.** *Teardown*, the fifth tab, shows the car in parts, down to screws, seals and bearing balls: 4,254 pieces of 765 kinds with the V8, about 2,027 of them
+**Teardown.** *Teardown*, the last tab, shows the car in parts, down to screws, seals and bearing balls: 4,254 pieces of 765 kinds with the V8, about 2,027 of them
 fasteners. The race stands still meanwhile and goes on when the tab is left. From 900 to 1099 px wide its controls stand above the tabs. Its shapes are given back to the memory a minute later.
 
 | what one does | what happens |
@@ -652,6 +694,7 @@ whether a wheel is turning), one canvas texture for numbers, shut lines, ducts a
 | engine | `voice.ts`: `PeriodicWave`s at rpm / 120 Hz, so harmonic n is engine order n / 2, computed from every cylinder's firing angle, bank and header length; the far exhaust pipe at 0.55 and 8 cm later. Waves for low and high revs, load and overrun are mixed. Then tanh shaper, +5 dB at redline / 40 Hz, low-pass at 900 + 5200 load rpm / redline Hz, half of that with a turbo; without a turbo an intake wave through a band-pass at redline / 9.8 Hz | load = plate (1 - ign_cut) |
 | turbo | one sine per turbocharger at up to 2700 sqrt(turbos / litres) Hz, band-passed noise at the same pitch, 0.25 s of noise at 2.6 kHz on lifting | boost follows plate x min(1, 1.6 rpm / redline), 0.35 s up, 0.6 s down |
 | traction control, limiter | the same with every third ignition missing | gain min(1, 1.6 ign_cut) while gear > 0 |
+| dead cylinder | the wave under load with one ignition missing in every cycle, which brings in the half engine orders | replaces the load waves while an ignition coil is broken |
 | upshift | engine gain to 0.05 for 45 ms, then a 60 ms noise crack at 1.8 kHz | gear becomes 0 with brake = 0 |
 | lift-off and downshift | 15-40 ms noise bursts through 700 Hz, 8-14 a second for 0.6 s | plate < 0.15 and rpm > 0.6 redline, half as strong with a turbo |
 | gear whine | sine at 12.2 x mean rear omega Hz, -24 dB | omega |
@@ -686,13 +729,13 @@ Throttle and brake keys ramp from 0 to 1 in 0.10 and 0.12 s. There is no other a
 | gear / speed / gap digits | 42 / 26 / 17 | 56 / 34 / 20 | 72 / 44 / 25 |
 | caption | 16, above the dash | 22, top centre | 28, top centre |
 | text | 12 | 13 | 15 |
-| tabs Watch, Drive, Break, Prove, Teardown | row under the picture | bottom left | bottom left |
-| telemetry | under the picture, 150 high | drawer 128 high, key T | drawer 200 high |
-| sheet for Drive, Break, Prove, Teardown | under the picture | 320 wide from the right, map moves into its header | 380 wide |
+| tabs Watch, Drive, Break, Prove, Mystery, Teardown | row under the picture | bottom left | bottom left |
+| telemetry | under the picture, two charts a row, each 150 high | drawer 128 high, key T | drawer 200 high |
+| sheet for every tab but Watch | under the picture | 320 wide from the right, map moves into its header | 380 wide |
 
 Under 900 px the picture is min(56.25vw, 58vh) high and stays put while the rest scrolls. Order of importance: (1) the cars; (2) one tag above each car with the single most important thing
 happening to it, in this order: off the road, wheels locked, wheels spinning, limp or degraded, ABS, traction control, launch; shown for at least 0.6 s; (3) the gap in the tower; (4) dash of the followed car: gear,
-speed, rpm, pedals; (5) map; (6) two charts against distance, speed of both cars and time gap; (7) trouble codes in words, bus load and the live CAN trace, in the Break sheet only.
+speed, rpm, pedals; (5) map; (6) charts against distance; (7) trouble codes in words, bus load and the live CAN trace, in the Break sheet, and in the Mystery sheet with the codes behind a button that costs time.
 
 Dark surfaces. Car A is always `#338ced`, car B always `#e76624`: livery, map, charts. Status colours only ever mean status and carry a label. Text wears text colours, never a car's.
 

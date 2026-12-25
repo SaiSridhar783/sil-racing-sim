@@ -387,6 +387,15 @@ test("the crankshaft can be heard", () => {
   expect(size(misfiring, 1)).toBeGreaterThan(5 * size(onLoad[1], 1));
 });
 
+test("a dead cylinder brings in the half orders", () => {
+  const slowest = ({ real, imag }: Harmonics) => Math.hypot(real[1], imag[1]) + Math.hypot(real[2], imag[2]);
+  for (const spec of ENGINES) {
+    const { onLoad: [, whole], limping } = voiceOf(spec);
+    // The V8 with its crossed crankshaft has some of them already.
+    expect(slowest(limping)).toBeGreaterThan((spec.id === "v8" ? 1.8 : 10) * slowest(whole));
+  }
+});
+
 test("no two engines sound alike", () => {
   const spectra = ENGINES.map(({ id }) => {
     const heard = HALF_ORDERS.map((order) => amplitude(steady.get(id)!, order * 100));

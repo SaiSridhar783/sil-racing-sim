@@ -6,13 +6,10 @@ import type { Breakage } from "../session.ts";
 import type { Look } from "../teardown/look.ts";
 import type { Part, System } from "../teardown/part.ts";
 import { holds, type Unit } from "../teardown/unit.ts";
-import { type Fault, FAULTS, nameOf, SYSTEM_WORDS } from "./faults.ts";
+import { type Fault, faultAt, FAULTS, KINDS, nameOf, SYSTEM_WORDS } from "./faults.ts";
 
 /** Minutes of workshop time. Rules of the game, not physics. */
 export const PRICES = { part: 30, chart: 10, place: 30, codes: 10, pad: 5 } as const;
-
-/** Everything that can break, once each, as the player sees it listed. */
-export const KINDS: readonly Fault[] = [...Map.groupBy(FAULTS, ({ kind }) => kind).values()].map(([first]) => first);
 
 /** Ticks until the driver speaks up, counted from the fault. */
 const SPEAKS_AFTER = 5000;
@@ -73,15 +70,19 @@ export class Case {
   /** Null when this never breaks in this game. */
   takeOut(item: { system: System; part: Part }, copy: number): Finding | null {
     const right = holds(this.fault.at, item, copy);
-    const fault = right ? this.fault : FAULTS.find(({ at }) => holds(at, item, copy));
+    const fault = right ? this.fault : faultAt(item, copy);
     if (!fault) return null;
     const name = nameOf(fault);
-    const again = this.findings.some((finding) => finding.name === name);
+    const again = this.wasOut(name);
     if (!again) this.minutes += PRICES.part;
     if (right) this.state = "solved";
     const finding = { unit: fault.at, name, right, again, ...(right ? this.verdict(!this.findings.some(({ again }) => !again)) : this.healthy(fault, name, again)) };
     this.findings.push(finding);
     return finding;
+  }
+
+  wasOut(name: string): boolean {
+    return this.findings.some((finding) => finding.name === name);
   }
 
   giveUp(): Finding {

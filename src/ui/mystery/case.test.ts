@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fittedSystems, fixedSystems, sizesOf } from "../teardown/car.ts";
 import { holds, type Unit } from "../teardown/unit.ts";
-import { Case, KINDS } from "./case.ts";
-import { FAULTS, nameOf } from "./faults.ts";
+import { Case } from "./case.ts";
+import { FAULTS, KINDS, nameOf } from "./faults.ts";
 
 const items = [...fixedSystems(), ...fittedSystems(sizesOf("flat-6"))].flatMap((system) => system.parts.map((part) => ({ system, part })));
 /** The first copy that comes out with this unit. */

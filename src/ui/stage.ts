@@ -6,6 +6,7 @@ import { Cameras } from "./scene/cameras.ts";
 import { CarModel, type Pose, type Source } from "./scene/car.ts";
 import { Effects } from "./scene/effects.ts";
 import { createSky, haze, reflections, SUN, SUNLIGHT } from "./scene/light.ts";
+import { COLOURS } from "./scene/livery.ts";
 import { type Venue, VenueBuilder } from "./scene/venue.ts";
 
 export type Camera = "tv" | "chase" | "roof" | "wheel";
@@ -36,6 +37,8 @@ export class Stage {
   followed: 0 | 1 = 0;
   /** While set, replaces the chosen camera. */
   shot: Shot | null = null;
+  /** This car is only an outline all the time, for comparison. */
+  ghost: 0 | 1 | null = null;
 
   /** The teardown view borrows it while the race stands still. */
   readonly renderer: WebGLRenderer;
@@ -58,7 +61,7 @@ export class Stage {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.scene.fog = haze;
     const sky = reflections(this.renderer);
-    this.cars = [new CarModel("#338ced", "7", sky), new CarModel("#e76624", "8", sky)];
+    this.cars = [new CarModel(...COLOURS[0], sky), new CarModel(...COLOURS[1], sky)];
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.normalBias = 0.02;
@@ -115,6 +118,7 @@ export class Stage {
   cut(): void {
     this.effects.clear();
     this.cameras.cut();
+    if (this.ghost !== null) this.cars[this.ghost].turnToGlass();
   }
 
   /** `dt` = simulated seconds since the last call, `lead` = seconds of real time not yet simulated. */
@@ -125,7 +129,7 @@ export class Stage {
     this.cars.forEach((model, i) => {
       const car: Source | undefined = cars[i];
       model.root.visible = car !== undefined;
-      if (car) model.update(car, dt, lead, overlap && i !== this.followed);
+      if (car) model.update(car, dt, lead, this.ghost === null ? overlap && i !== this.followed : i === this.ghost);
     });
     const poses = this.cars.slice(0, cars.length).map((model) => model.pose);
     const followed = this.cars[this.followed].pose;

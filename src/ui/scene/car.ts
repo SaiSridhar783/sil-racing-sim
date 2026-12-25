@@ -253,6 +253,11 @@ export class CarModel {
     this.shell.visible = all || this.shown.value > 0;
   }
 
+  /** At once, or after a jump two cars in the same place would flicker. */
+  turnToGlass(): void {
+    this.fade(1);
+  }
+
   private fade(step: number): void {
     this.shown.value = MathUtils.clamp(this.shown.value + step, 0, 1);
     this.uniforms.gone.value = this.shown.value;

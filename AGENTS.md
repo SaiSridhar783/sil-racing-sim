@@ -12,7 +12,7 @@ simulated GT3-class car. The same two binaries run in the headless requirements 
 | `bun install` | once |
 | `bun run build` | compile firmware, rig and sculptor to `builds/*.wasm`, regenerate `src/host/names.gen.ts`, bundle the web workers |
 | `bun run dev` | the page on http://localhost:5180 |
-| `bun run sil` | requirements bench; `--only ABS`, `--ecu path.wasm`, `--seed 2` |
+| `bun run sil` | requirements bench; `--only ABS`, `--ecu path.wasm`, `--seed 2`; `--same report.json` names the runs that differ from those of an earlier report |
 | `bun run mutate` | plant known defects in the firmware and check that the bench catches each one; also writes `builds/defects/`, which the page imports, so a fresh copy needs it once before `dev` or `pack` |
 | `bun run tune` | search for a faster calibration, `--minutes 8`; a gain is written to `builds/tuned.wasm` |
 | `bun run check` | build, types, format, lint, unit tests, bench and a Cortex-M4 build of the firmware, side by side |
@@ -34,6 +34,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 | `src/host` | loads modules, virtual CAN bus with fault injection, one-car simulator | |
 | `src/bench` | scenarios, measures, command line, planted defects | `src/host` |
 | `src/ui` | the page | `src/host`, `src/bench` |
+| `src/ui/mystery` | the game "Mystery fault": `faults.ts` is the catalogue with physics and texts, `case.ts` the rules, `sheet.ts` the tab, `repair.ts` its sheet in the garage | `src/ui`, `src/ui/teardown`, `src/bench` |
 | `src/ui/teardown` | the car in parts: `part.ts` is the contract, `sizes.ts` and `fit.ts` say where parts meet, `studio.ts` lights them, `lookout.ts` leaves out what is hidden, `view.ts` and `sheet.ts` are the tab | `src/ui/scene` |
 
 ## Rules that are easy to break
@@ -41,6 +42,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - The firmware must never learn the truth. `ecu` depends on `bus` only; if a control function needs a signal, it has to arrive in a CAN frame.
 - The firmware has no dependencies and no `f64`: the target chip computes `f32` in hardware and has to emulate anything wider.
 - Runs are bit-identical for the same seed. No wall clock, no `Math.random`, nothing that depends on frame rate.
+- A new channel changes the fingerprint of every run. A new parameter must not: at its default the arithmetic stays the same to the last bit. A fault multiplies by 1 - x or 1 + x, subtracts x, or takes the larger of two pressures; it never adds x, because -0 + 0 is +0.
 - `rig_init` allocates and detaches every typed array over rig memory; `rig_step` must not allocate.
 - The seven engines stand in one order in `crates/vehicle/src/engine.rs`, `UPSHIFT_RPM` in `crates/rig/src/driver.rs`, `src/bench/engines.ts` and `src/ui/teardown/engines.ts`. The flat-six is index 0, sends no coding message, and its runs must stay bit-identical.
 - Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build`.
@@ -50,5 +52,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - The page plays the bench and makes the teardown's shapes in web workers. `scripts/worker.ts` bundles them to `builds/bench-worker.js` and `builds/teardown-worker.js`; `build`, `dev` and `pack` run it first. After a change to a part file while `dev` is running, run `bun scripts/worker.ts`, or page and workers disagree.
 - `builds/sculpt.wasm` and the second half of `src/ui/teardown/sculpt.ts` talk to each other through raw memory. Change both together.
 - `src/ui/scene/body.ts` and `src/ui/scene/livery.ts` also feed `src/ui/teardown/panels.ts`: a change to the racing car's skin changes the panels, their openings and what fits behind them.
+- A part that is renamed in the teardown has to be renamed in `src/ui/mystery/faults.ts`; its test says which. After a change to a fault, the driver or the car, `signs.test.ts` says whether every fault can still be found.
+- Let go of the wheel (`driving.release(session.atTheWheel)`) before every change of scene.
 - Part files of the teardown run in the page and in its workers, so they must not touch the DOM, and must give the same list of parts in the same order every time.
 - `Sim.save` and `Bus.save` hold every bit of run state. Anything added to either class goes in there too, or rewind drifts.
