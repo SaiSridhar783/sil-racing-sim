@@ -10,7 +10,7 @@ import { Course, type Ground, pad, type Site } from "./ground.ts";
 import { Land } from "./land.ts";
 import { paintShade, type Shade } from "./shade.ts";
 import { createGroundMaterials, type GroundUniforms, noShade } from "./surface.ts";
-import { createTreeMaterial, createTrees, plantTrees } from "./trees.ts";
+import { createTreeMaterial, createTrees, paintCrowns, plantTrees } from "./trees.ts";
 import { buildRoad } from "./road.ts";
 
 type Params = NonNullable<Setup["params"]>;
@@ -116,11 +116,19 @@ export class VenueBuilder {
   private readonly barriers = createBarrierMaterials();
   private readonly buildings = createBuildingMaterial();
   private readonly trees = createTreeMaterial();
+  private painted = false;
 
   /** A mesh per material of the venues, for compiling them all before the first frame. */
   samples(): Group {
     const plane = new PlaneGeometry(0.01, 0.01);
     return new Group().add(...Object.values(this.surfaces).map((material) => receiving(plane, material)));
+  }
+
+  /** Paints what the trees look like, the first time it is asked. */
+  paint(): void {
+    if (this.painted) return;
+    this.painted = true;
+    paintCrowns(this.trees);
   }
 
   /** Friction, in place: the circuit does not have to be built again for a shower. */

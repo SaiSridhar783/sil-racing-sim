@@ -106,8 +106,31 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 
 #picture { position: relative; overflow: hidden; background: #0c0e12; container: picture / size; }
 #stage { display: block; width: 100%; height: 100%; }
-#loading { position: absolute; inset: 0; display: none; place-content: center; font-size: var(--caption); background: #0c0e12; }
-.loading #loading { display: grid; }
+/* The page stands still while it builds a circuit. Movements of whole elements go on meanwhile, so only those are used here. */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  opacity: 0;
+  background: #0c0e12;
+  transition: opacity 0.5s, display 0.5s allow-discrete;
+}
+.loading #loading { display: grid; opacity: 1; transition: none; }
+#loading p { color: var(--quiet); font-size: calc(var(--text) + 2px); text-align: center; }
+.logo { position: relative; width: min(560px, 82vw); }
+.logo svg { display: block; }
+.logo :is(.disc, .caliper) { position: absolute; left: 63.28%; top: 7.5%; width: 11.15%; overflow: visible; }
+.logo .disc { animation: turn 1.4s linear infinite; }
+@keyframes turn { to { rotate: 1turn; } }
+#progress { width: min(280px, 60vw); height: 3px; margin-top: 14px; border-radius: 2px; overflow: hidden; background: var(--raised); }
+#progress::after { content: ""; display: block; height: 100%; background: var(--b); transform-origin: left; transform: scaleX(var(--done, 0.3)); transition: transform 0.6s ease-out; }
+/* Until the script is there, nobody knows how much is missing. */
+#progress:not([style])::after { transition-duration: 2.5s; }
+@starting-style { #progress::after { transform: scaleX(0); } }
 
 #bar { display: flex; z-index: 1; }
 #bar > * { display: flex; gap: 2px; padding: 4px; }
@@ -504,5 +527,6 @@ progress::-moz-progress-bar { background: var(--ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #tower, #map, #venue, #dash, #bar { transition: none; }
+  #tower, #map, #venue, #dash, #bar, #loading { transition: none; }
+  .logo .disc { animation: none; }
 }

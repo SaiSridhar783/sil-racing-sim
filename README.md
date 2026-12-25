@@ -1,8 +1,8 @@
-# sil-racing-sim
+<h1><img src="docs/logo.svg" alt="Brakepoint" width="480"></h1>
 
 **Play it in the browser: https://saisridhar783.github.io/sil-racing-sim/**
 
-Two race cars, same driver, different firmware. The ECU is real firmware written in Rust. It is compiled once and sees nothing but CAN
+Two race cars, same driver, different firmware. Stop anywhere and ask the firmware why it did that. The ECU is real firmware written in Rust. It is compiled once and sees nothing but CAN
 frames, exactly as it would in a car. Everything around it (car, circuit, sensors, driver, CAN bus) is simulated.
 
 ```powershell

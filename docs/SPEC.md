@@ -1,4 +1,4 @@
-# Specification
+# Specification of Brakepoint
 
 Real ECU firmware drives a simulated GT3-class race car. The firmware is a compiled binary that only
 ever sees CAN frames. The bench proves it meets its requirements; the pit wall lets you watch two
@@ -747,6 +747,11 @@ direction; that gives smooth edges, soft shadows and dark gaps. The budget for t
 *Speed.* A part is drawn in the simplest version that is at most 0.5 pixels off, and not at all below 0.7 pixels. For the assembled car
 `lookout.ts` also leaves out what others hide: when all shapes are there it looks at the car once from each of 160 directions and draws what shows from any direction within 28
 degrees. Added-up pictures show everything. Turning the whole car at 1600 x 900: about 35 pictures a second.
+
+**Loading.** The page begins with the loading screen: the logo with its brake disc turning, one line that says what is being done, and a bar. `scripts/pack.ts` puts the script behind it, so
+it shows as soon as the first kilobytes are there. Later steps say so before they start, because the page stands still while they run; the disc turns on, since the browser moves whole
+elements without the page's help. The trees are painted while the graphics driver compiles the shaders. On a line of 10 Mbit/s the logo is there after 0.2 s, the race after about 3.2 s.
+The same screen covers the page while another circuit is built.
 
 **Picture.** `WebGLRenderer({ antialias: true })` straight to the canvas, `NeutralToneMapping`, no EffectComposer, bloom, `transmission` or clearcoat; glow is an additive
 sprite. Drawing buffer at most 1.0 megapixel: pixelRatio = min(devicePixelRatio, sqrt(1e6 / (w h))). One light, a 1024 px shadow map that only the cars cast into. At most

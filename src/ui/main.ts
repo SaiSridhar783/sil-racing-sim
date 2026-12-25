@@ -48,13 +48,23 @@ const REWIND_SECONDS = 5;
 const PANEL_MS = 100;
 
 // Without this a browser that cannot draw the scene would show "Building the circuit" for ever.
-window.addEventListener("error", ({ message }) => write(find("loading"), `The page could not start. ${message}`));
+window.addEventListener("error", ({ message }) => write(find("step"), `The page could not start. ${message}`));
 
+/** Says what comes next and waits until that can be read, because the page stands still while it works. */
+async function announce(text: string, done: number): Promise<void> {
+  write(find("step"), text);
+  find("progress").style.setProperty("--done", String(done));
+  // A hidden page draws no pictures to wait for.
+  for (let i = 0; i < 2 && !document.hidden; i++) await new Promise(requestAnimationFrame);
+}
+
+await announce("Starting the firmware", 0.4);
 const [rig, builds] = await Promise.all([openRig(), openBuiltIn()]);
 const builtIn = [...builds];
 const session = await Session.create(rig, builds[0]);
 const corners = findCorners(session.cars[0].sim.track, session.circuit);
 
+await announce("Building the cars", 0.5);
 const stage = new Stage(find<HTMLCanvasElement>("stage"));
 const sound = new Sound();
 const driving = new Driving();
@@ -175,16 +185,16 @@ async function buildVenue(wanted: string): Promise<void> {
     charts.corners = tower.corners = findCorners(track, session.circuit);
   }
   // The page stands still while a circuit is built. First it has to say so.
-  if (!stage.has(session.venue) && !document.body.classList.contains("loading")) {
-    write(find("loading"), `Building ${CIRCUITS[session.circuit].name}`);
+  const covers = !stage.has(session.venue) && !document.body.classList.contains("loading");
+  if (covers) {
     document.body.classList.add("loading");
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    document.body.classList.remove("loading");
+    await announce(`Building ${CIRCUITS[session.circuit].name}`, 0.6);
   }
   stage.setVenue(session.cars[0].sim, session.venue);
   stage.cut();
   await stage.prepare();
   building = false;
+  if (covers) document.body.classList.remove("loading");
 }
 
 const CIRCUITS: Record<Circuit, { name: string; about: string }> = {
@@ -716,7 +726,9 @@ find("lamps").append(...Array.from({ length: 5 }, () => make("i")));
 showSheet(false);
 useCamera("tv");
 labelCars();
+await announce("Building the circuit", 0.6);
 await buildVenue(JSON.stringify(session.venue));
+await announce("Drawing the first pictures", 0.9);
 // The first pictures take longest, so a few are drawn behind the notice before the lamps start.
 building = true;
 requestAnimationFrame(frame);

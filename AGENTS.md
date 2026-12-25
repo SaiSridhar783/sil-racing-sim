@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Software-in-the-loop racing sim. ECU firmware (Rust, `no_std`) is compiled to WebAssembly and driven only through CAN frames by a
+Brakepoint, a software-in-the-loop racing sim. Repository, page address and packed file keep the name `sil-racing-sim`, because links with laps lead there. ECU firmware (Rust, `no_std`) is compiled to WebAssembly and driven only through CAN frames by a
 simulated GT3-class car. The same two binaries run in the headless requirements bench and in the 3D page.
 
 `docs/SPEC.md` is the source of truth for physics, firmware behaviour, requirements and the page. Change it together with the code.
@@ -60,6 +60,8 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - `src/ui/scene/body.ts` and `src/ui/scene/livery.ts` also feed `src/ui/teardown/panels.ts`: a change to the racing car's skin changes the panels, their openings and what fits behind them.
 - A part that is renamed in the teardown has to be renamed in `src/ui/mystery/faults.ts`; its test says which. After a change to a fault, the driver or the car, `signs.test.ts` says whether every fault can still be found.
 - A parameter the player can change while driving belongs in `LIVE` of `src/host/tape.ts`, a new starting choice in `SETUP`; otherwise recorded laps of it are refused or come out wrong.
+- The logo stands in three places: `docs/logo.svg`, `src/ui/icon.svg` (simpler, for 16 pixels) and the loading screen in `src/ui/index.html`, where the disc turns. The page's script
+  has to stay behind the loading screen in the packed file, or the window is blank until all of it has arrived.
 - Let go of the wheel (`driving.release(session.atTheWheel)`) before every change of scene.
 - Part files of the teardown run in the page and in its workers, so they must not touch the DOM, and must give the same list of parts in the same order every time.
 - `Sim.save` and `Bus.save` hold every bit of run state. Anything added to either class goes in there too, or rewind drifts.

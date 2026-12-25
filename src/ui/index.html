@@ -3,11 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pit wall: two firmwares, one car</title>
+    <title>Brakepoint: two race cars, same driver, different firmware</title>
+    <meta name="description" content="A racing sim in the browser. Two race cars run real ECU firmware; stop anywhere and ask it why it did that." />
+    <link rel="icon" href="./icon.svg" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./main.ts"></script>
   </head>
   <body class="loading opening">
+    <!-- Comes first, because a browser draws a page from its beginning while the rest is still on its way. -->
+    <div id="loading">
+      <div class="logo" role="img" aria-label="Brakepoint">
+        <svg viewBox="-12 -6 305 40"><clipPath id="line"><path d="M-20 -3H301V31H-20z"/></clipPath><g transform="matrix(1 0 -0.2 1 2.8 0)"><g clip-path="url(#line)"><path fill="none" stroke="#f2f4f7" stroke-width="6" d="M0 14H13M0 0H13L17 4V10L13 14L18 18.5V24L14 28H0ZM31 34V0H45L49 4V11.5L45 15.5H31M39 15.5L51 34M62 34V8L69 0H73L80 8V34M62 19H80M93 -6V34M115 -6L96 14L115 34M140 0H124V28H140M124 14H137.5M153 34V0H167L171 4V12.5L167 16.5H153M224 -6V34M237 34V0H239L253 28H255V-6M262 0H282M272 0V34"/></g></g></svg>
+        <svg class="disc" viewBox="-28 -28 56 56"><path fill="#c3cad5" fill-rule="evenodd" d="M-28 0a28 28 0 1 0 56 0a28 28 0 1 0 -56 0M-15 0a15 15 0 1 0 30 0a15 15 0 1 0 -30 0M22.90 0.00a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M19.63 12.20a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M10.70 21.13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-1.50 24.40a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-13.70 21.13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-22.63 12.20a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-25.90 0.00a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-22.63 -12.20a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-13.70 -21.13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-1.50 -24.40a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M10.70 -21.13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M19.63 -12.20a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M16.66 4.87a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M11.79 13.29a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M3.37 18.16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-6.37 18.16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-14.79 13.29a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-19.66 4.87a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-19.66 -4.87a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-14.79 -13.29a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M-6.37 -18.16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M3.37 -18.16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M11.79 -13.29a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M16.66 -4.87a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0"/></svg>
+        <svg class="caliper" viewBox="-28 -28 56 56"><path fill="none" stroke="#e76624" stroke-width="13" d="M7.88 -24.25A25.5 25.5 0 0 1 25.48 -0.89"/><circle r="9" fill="#ff3b3b"/></svg>
+      </div>
+      <p>Two race cars, same driver, different firmware</p>
+      <div id="progress"></div>
+      <small id="step" role="status">Loading</small>
+    </div>
     <main id="picture">
       <canvas id="stage" aria-label="Two race cars on a circuit"></canvas>
       <ol id="tower" class="panel" aria-label="Timing"></ol>
@@ -27,7 +40,6 @@
         </div>
       </section>
       <div id="teardown" tabindex="0" role="application" aria-label="The car in parts. Drag to turn it, scroll to come closer, click a part to choose it." hidden></div>
-      <p id="loading">Building the circuit</p>
     </main>
     <div id="bar">
       <nav class="panel" aria-label="What to do">

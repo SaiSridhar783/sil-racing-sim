@@ -100,7 +100,10 @@ export class Stage {
   async prepare(): Promise<void> {
     const samples = this.builder.samples();
     this.scene.add(samples);
-    await this.renderer.compileAsync(this.scene, this.cameras.lens);
+    const compiled = this.renderer.compileAsync(this.scene, this.cameras.lens);
+    // The graphics driver compiles beside this thread, which paints meanwhile.
+    this.builder.paint();
+    await compiled;
     this.cars.forEach((car) => car.showAll(true));
     // Whatever is out of view now would be sent to the GPU in the middle of the race.
     const culled: Object3D[] = [];

@@ -12,8 +12,15 @@ const take = (name: string) => {
   return text;
 };
 
+// The script goes to the end: a browser shows what stands before it while the megabytes are still on their way.
+let script = "";
 const page = take("index.html")
-  .replace(/<script type="module"[^>]* src="\/([^"]+)"><\/script>/, (_, name) => `<script type="module">${take(name).replaceAll("</script", "<\\/script")}</script>`)
+  .replace(/<script type="module"[^>]* src="\/([^"]+)"><\/script>/, (_, name) => {
+    script = `<script type="module">${take(name).replaceAll("</script", "<\\/script")}</script>`;
+    return "";
+  })
+  .replace("</body>", () => `${script}</body>`)
+  .replace(/href="\/([^"]+\.svg)"/, (_, name) => `href="data:image/svg+xml,${encodeURIComponent(take(name))}"`)
   .replace(/<link rel="stylesheet"[^>]* href="\/([^"]+)">/, (_, name) => `<style>${take(name)}</style>`);
 if (files.size > 0) throw new Error(`not in the page: ${[...files.keys()].join(", ")}`);
 await Bun.write("dist/sil-racing-sim.html", page);

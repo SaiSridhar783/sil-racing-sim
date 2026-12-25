@@ -50,9 +50,20 @@ const SPECIES: readonly Species[] = [
 const byte = (value: number) => MathUtils.clamp(127.5 + 127.5 * value, 0, 255);
 
 /** Red, green: normal to the right and up. Blue: 0 bark .. 1 lit outer leaves. Alpha: coverage. */
-function paintCrowns(): DataTexture {
+function crowns(): DataTexture {
   const width = CELL * SPECIES.length;
-  const data = new Uint8Array(width * CELL * 4);
+  const texture = new DataTexture(new Uint8Array(width * CELL * 4), width, CELL);
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  return texture;
+}
+
+/** Fills the empty texture of a new tree material. Takes long, so it waits for a moment when nothing else could go on. */
+export function paintCrowns({ uniforms }: ShaderMaterial): void {
+  const texture: DataTexture = uniforms.crowns.value;
+  const { width } = texture.image;
+  const data = texture.image.data as Uint8Array;
   const depth = new Float32Array(width * CELL).fill(-1);
   const random = randomiser(17);
   SPECIES.forEach((species, k) => {
@@ -112,12 +123,7 @@ function paintCrowns(): DataTexture {
   });
   // Neutral values around the crown, or its rim would turn dark in the smaller copies of the texture.
   for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 0) data.set([128, 128, 128], i);
-  const texture = new DataTexture(data, width, CELL);
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
   texture.needsUpdate = true;
-  return texture;
 }
 
 const vertexShader = /* glsl */ `
@@ -166,7 +172,7 @@ void main() {
 export function createTreeMaterial(): ShaderMaterial {
   const uniforms = {
     ...UniformsUtils.clone(UniformsLib.fog),
-    crowns: { value: paintCrowns() },
+    crowns: { value: crowns() },
     sun: { value: SUN },
     sunlight: { value: SUNLIGHT },
   };

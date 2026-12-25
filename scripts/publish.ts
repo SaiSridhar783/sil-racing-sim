@@ -8,6 +8,7 @@ const site = process.argv[2];
 const builds = await Promise.all(["rig", "ecu"].map(async (name) => openBuild(name, await Bun.file(`builds/${name}.wasm`).arrayBuffer())));
 const folder = builds.map(({ sha }) => sha).join("-");
 
+const icon = `data:image/svg+xml,${encodeURIComponent(await Bun.file("src/ui/icon.svg").text())}`;
 let page = await Bun.file("dist/sil-racing-sim.html").text();
 const repository = process.env.GITHUB_REPOSITORY;
 if (repository) {
@@ -19,8 +20,10 @@ if (repository) {
 await Bun.write(`${site}/${folder}/index.html`, page);
 await Bun.write(`${site}/index.html`, `<!doctype html>
 <meta charset="utf-8">
-<title>sil-racing-sim</title>
+<title>Brakepoint: two race cars, same driver, different firmware</title>
+<link rel="icon" href="${icon}">
+<style>body { background: #0c0e12; }</style>
 <script>location.replace("./${folder}/" + location.hash)</script>
-<a href="./${folder}/">Two race cars, same driver, different firmware</a>
+<a href="./${folder}/">Brakepoint</a>
 `);
 console.log(`${site}/${folder}`);
