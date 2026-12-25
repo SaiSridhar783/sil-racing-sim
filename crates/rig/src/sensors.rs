@@ -1,8 +1,9 @@
 //! What the ECU is told about the car: sensors with their physics, noise and faults, packed into CAN frames.
 
+use crate::coding::coding;
 use crate::noise::Noise;
 use crate::tables::Params;
-use bus::{Dash, Driver, Frame, Imu, Message, Powertrain, WheelSpeeds, encode};
+use bus::{Dash, Driver, EngineCoding, Frame, Imu, Message, Powertrain, WheelSpeeds, encode};
 use std::f64::consts::TAU;
 use vehicle::Car;
 
@@ -115,7 +116,8 @@ pub struct Sensors {
     imu_bias: [f64; 3],
     second_pedal: f64,
     noise: Noise,
-    counters: [u8; 5],
+    coding: Option<EngineCoding>,
+    counters: [u8; 6],
 }
 
 fn motion(car: &Car) -> [f64; 3] {
@@ -133,7 +135,8 @@ impl Sensors {
             imu_bias: IMU_BIAS.map(|bias| noise.within(bias)),
             second_pedal: 0.0,
             noise,
-            counters: [0; 5],
+            coding: coding(&car.params),
+            counters: [0; 6],
         }
     }
 
@@ -182,6 +185,7 @@ impl Sensors {
                 rpm: self.one_bit(rpm(car), 1.0),
                 gear: car.gear as u8,
                 plate: self.one_bit(car.plate, 0.004),
+                boost: car.boost as f32,
             };
             tx(encode(&message, count(&mut self.counters[3])));
         }
@@ -191,6 +195,9 @@ impl Sensors {
                 abs: params.dial_abs as u8,
             };
             tx(encode(&message, count(&mut self.counters[4])));
+        }
+        if let Some(message) = self.coding.filter(|_| due(EngineCoding::PERIOD_MS)) {
+            tx(encode(&message, count(&mut self.counters[5])));
         }
     }
 

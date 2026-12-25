@@ -8,6 +8,7 @@
 
 mod abs;
 mod cal;
+mod coding;
 mod comms;
 mod diagnosis;
 mod gears;
@@ -22,6 +23,7 @@ mod wheels;
 
 use abs::Abs;
 use bus::{BrakeCmd, Frame, Message, Status, TorqueCmd, encode};
+use coding::EngineData;
 use comms::Receivers;
 use diagnosis::{CarState, Diagnosis};
 use gears::Gears;
@@ -44,6 +46,8 @@ pub struct Ecu {
     launch: Launch,
     gears: Gears,
     engine: Engine,
+    /// The first good coding counts until the next power-up: engines are not changed on the road.
+    coded: bool,
     /// Last command sent, or what it would have been.
     torque: TorqueCmd,
     /// Whether the brakes were found applied at power-up is still open.
@@ -74,6 +78,7 @@ impl Ecu {
             launch: Launch::new(),
             gears: Gears::new(),
             engine: Engine::new(),
+            coded: false,
             torque: TorqueCmd {
                 throttle: 0.0,
                 ign_cut: 0.0,
@@ -122,8 +127,9 @@ impl Ecu {
         }
     }
 
-    /// Pedal plausibility, gear changes, launch.
+    /// Engine coding, pedal plausibility, gear changes, launch.
     fn medium_task(&mut self) {
+        self.read_coding();
         let signals = self.gather_signals();
         let driver = &signals.driver;
         let powertrain = self.rx.powertrain.get();
@@ -139,7 +145,9 @@ impl Ecu {
             engaged,
             speed,
             signals.rpm,
+            &self.engine.data,
         );
+        self.check_engine(engaged, &signals);
         // Before the first wheel speed the car seems to stand, and a held button would open the clutch at any speed.
         if engaged.is_some() && self.wheels.started() {
             let pedal = driver.pedal_a.min(driver.pedal_b);
@@ -147,6 +155,35 @@ impl Ecu {
                 .step(driver.launch, pedal, speed, self.rx.dials().tc);
         } else {
             self.launch.abandon();
+        }
+    }
+
+    fn read_coding(&mut self) {
+        let Some(coding) = self.rx.coding.take_new().filter(|_| !self.coded) else {
+            return;
+        };
+        let data = EngineData::from_coding(&coding);
+        self.coded = data.is_some();
+        self.diagnosis.coding_heard(self.coded);
+        if let Some(data) = data {
+            self.engine.data = data;
+        }
+    }
+
+    /// Whether the engine turns as fast as the gearing says it should.
+    fn check_engine(&mut self, engaged: Option<u8>, signals: &Signals) {
+        let closed = engaged.is_some_and(|gear| gear > 0 && gear == self.torque.gear)
+            && !self.gears.is_shifting()
+            && self.torque.clutch == 1.0
+            && signals.driver.brake_bar < cal::BRAKING_BAR
+            && self.wheels.is_good(2)
+            && self.wheels.is_good(3);
+        let rear = 0.5 * (self.wheels.speed[2] + self.wheels.speed[3]);
+        let data = &mut self.engine.data;
+        let matching = closed.then(|| data.matching_rpm(rear, self.torque.gear));
+        self.diagnosis.check_ratio(signals.rpm, matching);
+        if self.diagnosis.engine_is_unknown() {
+            data.rev_limit = data.rev_limit.min(cal::UNKNOWN_ENGINE_RPM);
         }
     }
 
@@ -172,7 +209,7 @@ impl Ecu {
             gear: self.torque.gear,
             throttle: self.torque.throttle,
         };
-        Signals::gather(&self.rx, &self.wheels, &last)
+        Signals::gather(&self.rx, &self.wheels, &last, &self.engine.data)
     }
 
     fn read_wheels(&mut self, signals: &Signals) {
@@ -234,14 +271,14 @@ impl Ecu {
         let rpm = signals.rpm;
         let speed = self.reference.speed();
         let gear = self.gears.target().unwrap_or(0);
-        self.engine.update(signals.plate);
+        self.engine.update(signals.plate, signals.boost);
         self.control_traction(signals, gear);
 
         let driver = &signals.driver;
         let demand = self.gears.demand(driver.pedal_a.min(driver.pedal_b));
         let limits = [
             torque::Limit::cut(self.traction.cut()),
-            self.gears.limit(speed, rpm),
+            self.gears.limit(speed, rpm, &self.engine.data),
             self.launch.limit(&self.engine, rpm),
             self.diagnosis.engine_limit(&self.rx, rpm),
         ];
@@ -249,11 +286,14 @@ impl Ecu {
 
         let engine_nm = self.engine.torque(rpm, result.ignition_cut);
         let rear_speed = self.wheels.fastest_rear().map_or(speed, |(rear, _)| rear);
-        let shaft_rpm = cal::matching_rpm(rear_speed, gear);
+        let data = &self.engine.data;
+        let shaft_rpm = data.matching_rpm(rear_speed, gear);
         self.torque = TorqueCmd {
             throttle: result.plate,
             ign_cut: result.ignition_cut,
-            clutch: self.launch.clutch(rpm, engine_nm, rear_speed, shaft_rpm),
+            clutch: self
+                .launch
+                .clutch(data, rpm, engine_nm, rear_speed, shaft_rpm),
             gear,
         };
     }
@@ -269,7 +309,7 @@ impl Ecu {
         let clutch_nm = self.torque.clutch * cal::CLUTCH_CAPACITY_NM;
         let engine_nm = self.engine.torque(signals.rpm, self.torque.ign_cut);
         let drive = Drive {
-            ratio: cal::overall_ratio(gear),
+            ratio: self.engine.data.overall_ratio(gear),
             clutch_nm: if clutch_slips {
                 clutch_nm
             } else {

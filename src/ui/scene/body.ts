@@ -8,15 +8,15 @@ type Row = readonly number[];
 type Point = readonly [number, number, number];
 
 export const AXLES = [1.463, -1.197] as const;
-const ARCHES = [
+export const ARCHES = [
   [AXLES[0], 0.395],
   [AXLES[1], 0.41],
 ] as const;
-const ARCH_CENTRE = 0.345;
-const TAIL = -2.02;
+export const ARCH_CENTRE = 0.345;
+export const TAIL = -2.02;
 
 /** x, bottom z, bottom half-width, flank half-width, flank z, crown half-width, crown z, valley z (half way in), centre z */
-const HULL: readonly Row[] = [
+export const HULL: readonly Row[] = [
   [2.46, 0.13, 0.5, 0.56, 0.3, 0.36, 0.445, 0.455, 0.46],
   [2.38, 0.11, 0.78, 0.82, 0.33, 0.6, 0.52, 0.5, 0.5],
   [2.24, 0.1, 0.92, 0.945, 0.38, 0.72, 0.605, 0.555, 0.55],
@@ -36,7 +36,7 @@ const HULL: readonly Row[] = [
 ];
 
 /** x, base half-width, base z, roof-edge half-width, roof-edge z, centre z */
-const CABIN: readonly Row[] = [
+export const CABIN: readonly Row[] = [
   [1.06, 0.6, 0.755, 0.4, 0.762, 0.765],
   [0.9, 0.72, 0.77, 0.5, 0.815, 0.835],
   [0.6, 0.79, 0.78, 0.545, 0.945, 0.975],
@@ -50,7 +50,7 @@ const CABIN: readonly Row[] = [
 ];
 
 /** One row at any x. Monotone cubic, so that a station never overshoots its neighbours. */
-function station(table: readonly Row[], x: number): number[] {
+export function station(table: readonly Row[], x: number): number[] {
   let i = 0;
   while (i < table.length - 2 && x < table[i + 1][0]) i++;
   const step = table[i + 1][0] - table[i][0];
@@ -72,18 +72,20 @@ function station(table: readonly Row[], x: number): number[] {
   );
 }
 
-/** Catmull-Rom through the points, `steps` per segment. */
-function curve(points: readonly (readonly [number, number])[], steps: number): [number, number][] {
+/** Catmull-Rom through the points, `u` of the way along a segment. */
+export function onCurve(points: readonly (readonly [number, number])[], segment: number, u: number): [number, number] {
   const at = (i: number) => points[Math.min(points.length - 1, Math.max(0, i))];
+  const [a, b, c, d] = [at(segment - 1), at(segment), at(segment + 1), at(segment + 2)];
+  const blend = (k: 0 | 1) =>
+    0.5 * (2 * b[k] + (c[k] - a[k]) * u + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * u * u + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * u ** 3);
+  return [blend(0), blend(1)];
+}
+
+/** The whole curve, `steps` per segment. */
+function curve(points: readonly (readonly [number, number])[], steps: number): [number, number][] {
   const out: [number, number][] = [];
   for (let segment = 0; segment < points.length - 1; segment++) {
-    for (let step = 0; step < steps; step++) {
-      const u = step / steps;
-      const [a, b, c, d] = [at(segment - 1), at(segment), at(segment + 1), at(segment + 2)];
-      const blend = (k: 0 | 1) =>
-        0.5 * (2 * b[k] + (c[k] - a[k]) * u + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * u * u + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * u ** 3);
-      out.push([blend(0), blend(1)]);
-    }
+    for (let step = 0; step < steps; step++) out.push(onCurve(points, segment, step / steps));
   }
   out.push([...points[points.length - 1]]);
   return out;
@@ -101,42 +103,43 @@ const CROWN = 5 * STEPS;
 
 /** Half a cross-section of the hull from the sill over the flank and the crown of the wing to the centreline. */
 function hullSection(x: number): [number, number][] {
-  const [, bottom, bottomWidth, flankWidth, flank, crownWidth, crown, valley, centre] = station(HULL, x);
+  const [, bottom, bottomWidth, flankWidth, flank, , crown] = station(HULL, x);
   const overWheel = arch(x);
   const low = Math.max(bottom, overWheel);
   const middle = Math.max(flank, low + 0.03);
-  const sill = overWheel > 0 ? flankWidth : bottomWidth;
-  const top = Math.max(crown, middle + 0.05);
-  return curve(
-    [
-      [sill, low],
-      [sill + (flankWidth - sill) * 0.75, low + (middle - low) * 0.5],
-      [flankWidth, middle],
-      [flankWidth - 0.035, middle + (top - middle) * 0.55],
-      [crownWidth + (flankWidth - crownWidth) * 0.42, top - 0.022],
-      [crownWidth, top],
-      [crownWidth - 0.13, top - (top - valley) * 0.45 - 0.006],
-      [crownWidth * 0.5, valley],
-      [0, centre],
-    ],
-    STEPS,
-  );
+  return curve(hullKnots(x, overWheel > 0 ? flankWidth : bottomWidth, low, middle, Math.max(crown, middle + 0.05)), STEPS);
+}
+
+/** What the curve of a hull section goes through: half-width and height of the sill, height of the flank and of the crown. */
+export function hullKnots(x: number, sill: number, low: number, middle: number, top: number): [number, number][] {
+  const [, , , flankWidth, , crownWidth, , valley, centre] = station(HULL, x);
+  return [
+    [sill, low],
+    [sill + (flankWidth - sill) * 0.75, low + (middle - low) * 0.5],
+    [flankWidth, middle],
+    [flankWidth - 0.035, middle + (top - middle) * 0.55],
+    [crownWidth + (flankWidth - crownWidth) * 0.42, top - 0.022],
+    [crownWidth, top],
+    [crownWidth - 0.13, top - (top - valley) * 0.45 - 0.006],
+    [crownWidth * 0.5, valley],
+    [0, centre],
+  ];
 }
 
 function cabinSection(x: number, lift = 0): [number, number][] {
+  return curve(cabinKnots(x), 4).map(([y, z]) => [y === 0 ? 0 : y + lift * 0.6, z + lift]);
+}
+
+export function cabinKnots(x: number): [number, number][] {
   const [, baseWidth, base, roofWidth, roof, centre] = station(CABIN, x);
-  const points = curve(
-    [
-      [baseWidth, base - 0.03],
-      [baseWidth + (roofWidth - baseWidth) * 0.45, base + (roof - base) * 0.52],
-      [roofWidth + 0.02, roof - 0.012],
-      [roofWidth - 0.07, roof + (centre - roof) * 0.42],
-      [roofWidth * 0.45, centre - (centre - roof) * 0.16],
-      [0, centre],
-    ],
-    4,
-  );
-  return points.map(([y, z]) => [y === 0 ? 0 : y + lift * 0.6, z + lift]);
+  return [
+    [baseWidth, base - 0.03],
+    [baseWidth + (roofWidth - baseWidth) * 0.45, base + (roof - base) * 0.52],
+    [roofWidth + 0.02, roof - 0.012],
+    [roofWidth - 0.07, roof + (centre - roof) * 0.42],
+    [roofWidth * 0.45, centre - (centre - roof) * 0.16],
+    [0, centre],
+  ];
 }
 
 /** A surface through rows of points; `keep` leaves out cells, `paint` finds each point's place on the livery. */
@@ -208,7 +211,7 @@ const TAIL_OUTLINE = (() => {
 const tailBulge = (share: number) => TAIL - 0.085 * Math.sqrt(1 - Math.min(1, share) ** 3);
 
 /** x of the painted tail at a point of the rear view. */
-function tailDepth(y: number, z: number): number {
+export function tailDepth(y: number, z: number): number {
   // The outline is convex, so the edge that a point is nearest to is the one it has gone furthest towards.
   let share = 0;
   for (let i = 1; i < TAIL_OUTLINE.length; i++) {

@@ -1,6 +1,6 @@
 //! Receive supervision: which messages can be believed.
 use crate::cal;
-use bus::{Dash, Driver, Frame, Imu, Message, Powertrain, WheelSpeeds, decode};
+use bus::{Dash, Driver, EngineCoding, Frame, Imu, Message, Powertrain, WheelSpeeds, decode};
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -96,6 +96,8 @@ pub struct Receivers {
     pub driver: Receiver<Driver>,
     pub powertrain: Receiver<Powertrain>,
     pub dash: Receiver<Dash>,
+    /// Silent if the engine is the one the firmware is calibrated for, so nobody asks whether it is lost.
+    pub coding: Receiver<EngineCoding>,
 }
 
 impl Receivers {
@@ -120,10 +122,20 @@ impl Receivers {
                 rpm: 0.0,
                 gear: 0,
                 plate: 0.0,
+                boost: 0.0,
             }),
             dash: Receiver::new(Dash {
                 tc: cal::DEFAULT_DIAL,
                 abs: cal::DEFAULT_DIAL,
+            }),
+            coding: Receiver::new(EngineCoding {
+                rev_limit: 0.0,
+                launch_rpm: 0.0,
+                peak_torque: 0.0,
+                peak_torque_rpm: 0.0,
+                share_at_limit: 0.0,
+                inertia: 0.0,
+                final_drive: 0.0,
             }),
         }
     }
@@ -135,6 +147,7 @@ impl Receivers {
             Driver::ID => self.driver.receive(frame),
             Powertrain::ID => self.powertrain.receive(frame),
             Dash::ID => self.dash.receive(frame),
+            EngineCoding::ID => self.coding.receive(frame),
             _ => {}
         }
     }
@@ -145,6 +158,7 @@ impl Receivers {
         self.driver.supervise();
         self.powertrain.supervise();
         self.dash.supervise();
+        self.coding.supervise();
     }
 
     /// The dials keep their last setting, or the default, whatever happens to their frame.
@@ -166,7 +180,7 @@ mod tests {
         let message = Powertrain {
             rpm: counter as f32,
             gear: 1,
-            plate: 0.0,
+            ..Powertrain::default()
         };
         receiver.receive(&encode(&message, (counter % 16) as u8));
     }

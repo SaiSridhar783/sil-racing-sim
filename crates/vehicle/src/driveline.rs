@@ -11,33 +11,10 @@ use std::f64::consts::TAU;
 /// rad/s to rev/min.
 const RPM: f64 = 60.0 / TAU;
 
-/// Full-throttle torque after friction, rev/min to N m. The first and last rows only close the table:
-/// a stopped engine makes nothing, and at 10500 rev/min it has nothing left over for the clutch.
-const TORQUE_CURVE: [[f64; 2]; 16] = [
-    [0.0, 0.0],
-    [1000.0, 250.0],
-    [2000.0, 330.0],
-    [3000.0, 390.0],
-    [4000.0, 430.0],
-    [5000.0, 460.0],
-    [6000.0, 480.0],
-    [6500.0, 485.0],
-    [7000.0, 478.0],
-    [7500.0, 462.0],
-    [8000.0, 440.0],
-    [8500.0, 408.0],
-    [9000.0, 360.0],
-    [9500.0, 280.0],
-    [10000.0, 150.0],
-    [10500.0, 0.0],
-];
-const PEAK_TORQUE_RPM: f64 = 6500.0;
-
-/// The idle valve opens as the engine drops from the first speed to the second, N m when open.
-const IDLE_VALVE_RPM: [f64; 2] = [1400.0, 1000.0];
+/// The idle valve starts to open this far above idle speed, is open after the second number, rev/min, and then adds so much, N m.
+const IDLE_VALVE_ABOVE: f64 = 137.0;
+const IDLE_VALVE_RANGE: f64 = 400.0;
 const IDLE_VALVE_TORQUE: f64 = 80.0;
-/// Where the idle valve balances friction.
-const IDLE_RPM: f64 = 1263.0;
 
 /// Time constants of the throttle actuator and of the intake manifold behind it, s.
 const PLATE_LAG: f64 = 0.025;
@@ -56,15 +33,6 @@ const DISC_HEAT_CAPACITY: [f64; 2] = [11.0 * 560.0, 8.0 * 560.0];
 const DISC_COOLING: [f64; 2] = [15.0, 1.35];
 const AIR_TEMPERATURE: f64 = 25.0;
 
-fn full_throttle_torque(rpm: f64) -> f64 {
-    let above = TORQUE_CURVE.partition_point(|row| row[0] <= rpm);
-    if above == TORQUE_CURVE.len() {
-        return 0.0;
-    }
-    let [[x0, y0], [x1, y1]] = [TORQUE_CURVE[above - 1], TORQUE_CURVE[above]];
-    y0 + (y1 - y0) * (rpm - x0) / (x1 - x0)
-}
-
 /// Share of a first-order lag covered in `dt`.
 fn follow(dt: f64, time_constant: f64) -> f64 {
     1.0 - (-dt / time_constant).exp()
@@ -73,7 +41,7 @@ fn follow(dt: f64, time_constant: f64) -> f64 {
 impl CarParams {
     /// Engine revolutions per turn of the rear wheels.
     fn overall_ratio(&self, gear: usize) -> f64 {
-        self.gear_ratios[gear - 1] * self.final_drive
+        self.gear_ratios[gear - 1] * self.engine.final_drive
     }
 
     /// Engine speed for a car rolling at `speed`: matched to the gear, but never below idle.
@@ -82,7 +50,7 @@ impl CarParams {
             0 => 0.0,
             _ => speed / self.radius[2] * self.overall_ratio(gear),
         };
-        turning.max(IDLE_RPM / RPM)
+        turning.max(self.engine.idle / RPM)
     }
 
     /// Greatest drive force at the contact patches at this speed, best gear, N.
@@ -92,7 +60,9 @@ impl CarParams {
         let force = |gear: usize| {
             let ratio = self.overall_ratio(gear);
             let rpm = speed / self.radius[2] * ratio * RPM;
-            let torque = full_throttle_torque(rpm.max(PEAK_TORQUE_RPM));
+            let torque = self
+                .engine
+                .full_throttle_torque(rpm.max(self.engine.peak_torque_rpm));
             torque * ratio * self.efficiency / self.radius[2]
         };
         (1..=self.gear_ratios.len()).map(force).fold(0.0, f64::max)
@@ -125,7 +95,7 @@ impl Car {
         let next = std::array::from_fn::<_, 4, _>(|i| {
             rub(i, momentum(i) + road(i) + drive[i]) * dt / p.wheel_inertia[i]
         });
-        let engine = self.engine_speed + dt * (self.engine_torque - clutch) / p.engine_inertia;
+        let engine = self.engine_speed + dt * (self.engine_torque - clutch) / p.engine.inertia;
         self.engine_speed = engine.max(0.0);
         for (wheel, omega) in self.wheels.iter_mut().zip(next) {
             wheel.omega = omega;
@@ -166,13 +136,26 @@ impl Car {
         self.plate += (controls.throttle - self.plate) * follow(dt, PLATE_LAG);
         self.manifold += (self.plate - self.manifold) * follow(dt, MANIFOLD_LAG);
 
+        let engine = self.params.engine;
         let rpm = self.engine_speed * RPM;
+        let full_boost = engine.full_boost(rpm);
+        if let Some(turbo) = &engine.turbo {
+            // Charge that does not burn in the cylinder burns in the exhaust, so an ignition cut costs no boost.
+            let goal = self.manifold * full_boost;
+            let [building, losing] = turbo.lag;
+            let lag = if goal > self.boost { building } else { losing };
+            self.boost += (goal - self.boost) * follow(dt, lag);
+        }
+        // A cylinder burns as much as the pressure in front of it fills in.
+        let charge = (1.0 + self.boost) / (1.0 + full_boost);
+
         let [standstill, rise] = self.params.engine_friction;
         let friction = standstill + rise * rpm;
-        let burning = self.manifold * (1.0 - controls.ign_cut);
-        let [closed, open] = IDLE_VALVE_RPM;
-        let idle = IDLE_VALVE_TORQUE * ((closed - rpm) / (closed - open)).clamp(0.0, 1.0);
-        self.engine_torque = burning * (full_throttle_torque(rpm) + friction) + idle - friction;
+        let burning = self.manifold * (1.0 - controls.ign_cut) * charge;
+        let closed = engine.idle + IDLE_VALVE_ABOVE;
+        let idle = IDLE_VALVE_TORQUE * ((closed - rpm) / IDLE_VALVE_RANGE).clamp(0.0, 1.0);
+        self.engine_torque =
+            burning * (engine.full_throttle_torque(rpm) + friction) + idle - friction;
     }
 
     /// Torque the clutch takes from the engine, and what reaches the rear axle. `rear` is the torque
@@ -184,7 +167,7 @@ impl Car {
         let p = &self.params;
         let ratio = p.overall_ratio(self.gear);
         let axle_inertia = p.wheel_inertia[2] + p.wheel_inertia[3];
-        let gap = self.engine_speed / dt + self.engine_torque / p.engine_inertia
+        let gap = self.engine_speed / dt + self.engine_torque / p.engine.inertia
             - ratio * (rear[0] + rear[1]) / axle_inertia;
         // Losses always work against whoever is driving.
         let efficiency = if gap > 0.0 {
@@ -192,7 +175,7 @@ impl Car {
         } else {
             1.0 / p.efficiency
         };
-        let compliance = 1.0 / p.engine_inertia + efficiency * ratio * ratio / axle_inertia;
+        let compliance = 1.0 / p.engine.inertia + efficiency * ratio * ratio / axle_inertia;
         let capacity = p.clutch_capacity * engagement;
         let torque = (gap / compliance).clamp(-capacity, capacity);
         (torque, efficiency * ratio * torque)

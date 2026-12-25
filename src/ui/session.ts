@@ -5,6 +5,7 @@ import type { Build } from "../host/firmware.ts";
 import type { Param } from "../host/names.gen.ts";
 import { Sim } from "../host/sim.ts";
 import { History } from "./history.ts";
+import { ENGINES, type EngineSpec } from "./teardown/engines.ts";
 import { gapBetween, Trail } from "./trail.ts";
 
 export type CarIndex = 0 | 1;
@@ -64,6 +65,8 @@ export class Session {
   /** Null during a replay, which can only start again. */
   private history: History | null = null;
   private dials = [{ ...ON }, { ...OFF }];
+  /** Index into ENGINES, which is also the value of the rig parameter. */
+  private readonly engines = [0, 0];
   /** Simulated milliseconds owed to the picture, less than one after every frame. */
   private owed = 0;
 
@@ -173,6 +176,16 @@ export class Session {
     if (!this.replay) this.restart();
   }
 
+  engineOf(car: CarIndex): EngineSpec {
+    return ENGINES[this.replay ? this.replay.scenario.runs[car].params.engine ?? 0 : this.engines[car]];
+  }
+
+  /** Nobody changes an engine on the road, so both cars start again. */
+  fitEngine(car: CarIndex, engineId: string): void {
+    this.engines[car] = ENGINES.findIndex(({ id }) => id === engineId);
+    if (!this.replay) this.restart();
+  }
+
   dial(car: CarIndex, dial: Dial): number {
     return this.replay ? this.replay.scenario.runs[car].params[dial] ?? ON[dial] : this.dials[car][dial];
   }
@@ -239,7 +252,7 @@ export class Session {
   private placeOnGrid(car: CarIndex): void {
     const racer = this.racers[car];
     const scene = SCENES[this.scene as keyof typeof SCENES];
-    racer.sim.reset({ params: { ...scene[car], ...this.dials[car] } });
+    racer.sim.reset({ params: { ...scene[car], ...this.dials[car], engine: this.engines[car] } });
     racer.trail = new Trail(racer.sim);
   }
 

@@ -15,6 +15,11 @@ pub struct Diagnosis {
     /// Where a healthy actuator has the plate by now; it trails the command.
     expected_plate: f32,
     plate_ms: u32,
+    /// The last coding made no sense.
+    coding_refused: bool,
+    /// Latched until a coding is accepted.
+    wrong_ratio: bool,
+    wrong_ratio_ms: u32,
 }
 
 /// What a wheel-speed reading is judged against.
@@ -33,6 +38,9 @@ impl Diagnosis {
             pedals_ms: 0,
             expected_plate: 0.0,
             plate_ms: 0,
+            coding_refused: false,
+            wrong_ratio: false,
+            wrong_ratio_ms: 0,
         }
     }
 
@@ -80,6 +88,28 @@ impl Diagnosis {
         self.plate_ms = lasting(self.plate_ms, open, cal::MEDIUM_MS);
     }
 
+    /// On every coding until one is accepted.
+    pub fn coding_heard(&mut self, accepted: bool) {
+        self.coding_refused = !accepted;
+        if accepted {
+            self.wrong_ratio = false;
+        }
+    }
+
+    /// Every medium task. `matching` is the engine speed the rear wheels stand for, `None` unless the clutch is closed.
+    pub fn check_ratio(&mut self, rpm: f32, matching: Option<f32>) {
+        let off = matching.is_some_and(|matching| {
+            matching > cal::RATIO_CHECK_MIN_RPM
+                && (rpm - matching).abs() > cal::RATIO_TOLERANCE * matching
+        });
+        self.wrong_ratio_ms = lasting(self.wrong_ratio_ms, off, cal::MEDIUM_MS);
+        self.wrong_ratio |= self.wrong_ratio_ms >= cal::WRONG_RATIO_MS;
+    }
+
+    pub fn engine_is_unknown(&self) -> bool {
+        self.wrong_ratio
+    }
+
     fn plate_stuck(&self) -> bool {
         self.plate_ms >= cal::DISAGREEMENT_MS
     }
@@ -120,6 +150,7 @@ impl Diagnosis {
             (self.pedals_disagree, dtc::PEDAL_MISMATCH),
             (downshift_refused, dtc::DOWNSHIFT_REFUSED),
             (self.plate_stuck(), dtc::THROTTLE_STUCK),
+            (self.coding_refused || self.wrong_ratio, dtc::WRONG_ENGINE),
         ]
         .into_iter()
         .filter(|(present, _)| *present)

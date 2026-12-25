@@ -90,8 +90,8 @@ const DEFECTS: readonly Defect[] = [
   {
     what: "downshift refusal computed with the present gear",
     file: "ecu/src/gears.rs",
-    original: "let by_road = cal::matching_rpm(speed, lower);",
-    defective: "let by_road = cal::matching_rpm(speed, self.target);",
+    original: "let by_road = engine.matching_rpm(speed, lower);",
+    defective: "let by_road = engine.matching_rpm(speed, self.target);",
     suspect: "REV-1",
   },
   {
@@ -178,6 +178,27 @@ const DEFECTS: readonly Defect[] = [
     original: "(self.target > 0).then_some(self.target)",
     defective: "Some(self.target.max(1))",
     suspect: "PWR-1",
+  },
+  {
+    what: "coded rev limit ignored",
+    file: "ecu/src/coding.rs",
+    original: "rev_limit: coding.rev_limit,",
+    defective: "rev_limit: cal::REV_LIMIT_RPM,",
+    suspect: "ENG-1",
+  },
+  {
+    what: "coded final drive ignored",
+    file: "ecu/src/coding.rs",
+    original: ".map(|overall| overall * ratio)",
+    defective: "",
+    suspect: "ENG-2",
+  },
+  {
+    what: "engine that turns at the wrong ratio not noticed",
+    file: "ecu/src/diagnosis.rs",
+    original: "self.wrong_ratio |= self.wrong_ratio_ms >= cal::WRONG_RATIO_MS;",
+    defective: "",
+    suspect: "ENG-4",
   },
 ];
 

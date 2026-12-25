@@ -174,6 +174,8 @@ pub struct Powertrain {
     pub gear: u8,
     /// Measured throttle plate position, 0..1.
     pub plate: f32,
+    /// Intake pressure above the atmosphere, bar; 0 without a turbocharger.
+    pub boost: f32,
 }
 
 impl Message for Powertrain {
@@ -183,12 +185,14 @@ impl Message for Powertrain {
         put(self.rpm, 1.0, 0, 14)
             | put(self.gear.into(), 1.0, 14, 3)
             | put(self.plate, 0.004, 17, 8)
+            | put(self.boost, 0.02, 25, 7)
     }
     fn unpack(b: u64) -> Self {
         Self {
             rpm: get(b, 1.0, 0, 14),
             gear: get(b, 1.0, 14, 3) as u8,
             plate: get(b, 0.004, 17, 8),
+            boost: get(b, 0.02, 25, 7),
         }
     }
 }
@@ -210,6 +214,49 @@ impl Message for Dash {
         Self {
             tc: get(b, 1.0, 0, 4) as u8,
             abs: get(b, 1.0, 4, 4) as u8,
+        }
+    }
+}
+
+/// What the control unit is told about the engine it sits on.
+/// Sent by the engine's own data plate, and only by an engine other than the one the firmware is calibrated for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EngineCoding {
+    /// Engine speed at which every cylinder is cut, rev/min.
+    pub rev_limit: f32,
+    /// Speed at which launch control holds the engine, rev/min.
+    pub launch_rpm: f32,
+    /// Greatest net torque without boost, N m, the speed that belongs to it, rev/min, and what is left of it at the rev limit.
+    pub peak_torque: f32,
+    pub peak_torque_rpm: f32,
+    pub share_at_limit: f32,
+    /// Crankshaft, flywheel and clutch, kg m².
+    pub inertia: f32,
+    /// Pinion turns per turn of the rear wheels.
+    pub final_drive: f32,
+}
+
+impl Message for EngineCoding {
+    const ID: u16 = 0x0D8;
+    const PERIOD_MS: u32 = 100;
+    fn pack(&self) -> u64 {
+        put(self.rev_limit, 100.0, 0, 7)
+            | put(self.launch_rpm, 100.0, 7, 7)
+            | put(self.peak_torque, 5.0, 14, 8)
+            | put(self.peak_torque_rpm, 100.0, 22, 7)
+            | put(self.share_at_limit, 0.02, 29, 6)
+            | put(self.inertia, 0.01, 35, 5)
+            | put(self.final_drive, 0.005, 40, 10)
+    }
+    fn unpack(b: u64) -> Self {
+        Self {
+            rev_limit: get(b, 100.0, 0, 7),
+            launch_rpm: get(b, 100.0, 7, 7),
+            peak_torque: get(b, 5.0, 14, 8),
+            peak_torque_rpm: get(b, 100.0, 22, 7),
+            share_at_limit: get(b, 0.02, 29, 6),
+            inertia: get(b, 0.01, 35, 5),
+            final_drive: get(b, 0.005, 40, 10),
         }
     }
 }
@@ -326,6 +373,8 @@ pub mod dtc {
     pub const PEDAL_MISMATCH: u16 = 1 << 9;
     pub const DOWNSHIFT_REFUSED: u16 = 1 << 10;
     pub const THROTTLE_STUCK: u16 = 1 << 11;
+    /// The coding makes no sense, or the engine is not the one the firmware works for.
+    pub const WRONG_ENGINE: u16 = 1 << 12;
 }
 
 #[cfg(test)]
@@ -364,8 +413,18 @@ mod tests {
             rpm: 8731.0,
             gear: 6,
             plate: 0.52,
+            boost: 1.3,
         });
         round_trip(Dash { tc: 11, abs: 7 });
+        round_trip(EngineCoding {
+            rev_limit: 7700.0,
+            launch_rpm: 5500.0,
+            peak_torque: 275.0,
+            peak_torque_rpm: 5500.0,
+            share_at_limit: 0.7,
+            inertia: 0.11,
+            final_drive: 3.465,
+        });
         round_trip(TorqueCmd {
             throttle: 0.999,
             ign_cut: 0.5,

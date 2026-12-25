@@ -5,6 +5,7 @@
 #[cfg(target_arch = "wasm32")]
 mod abi;
 mod actuators;
+mod coding;
 mod driver;
 mod grip;
 mod noise;
@@ -19,7 +20,7 @@ mod world;
 
 use actuators::Actuators;
 use bus::Frame;
-use driver::{DOWNSHIFT_RPM, Driver, rpm_in};
+use driver::{Driver, Shifts, rpm_in};
 use pose::Pose;
 use rescue::Marshals;
 use sensors::{Inputs, Sensors, rpm};
@@ -55,7 +56,7 @@ pub struct Rig {
 
 impl Rig {
     pub fn new(p: &Params) -> Self {
-        let mut car = Car::new(CarParams::default());
+        let mut car = Car::new(CarParams::with_engine(p.engine as usize));
         let mut world = World::new(p, &car.params);
         let bend = place_at_start(p, &mut car, &mut world);
         let mut hint = usize::MAX;
@@ -164,6 +165,8 @@ impl Rig {
         out.clutch = self.controls.clutch;
         out.rpm = rpm(car);
         out.engine_torque = car.engine_torque;
+        out.redline = car.params.engine.redline;
+        out.boost = car.boost;
         out.gear = car.gear as f64;
 
         out.s = pose.place.s;
@@ -214,7 +217,8 @@ fn place_at_start(p: &Params, car: &mut Car, world: &mut World) -> f64 {
     } else {
         world.point(p.start_s, p.start_n)
     };
-    let suits = |gear: &usize| rpm_in(car, *gear, p.start_speed) < DOWNSHIFT_RPM;
+    let shifts = Shifts::new(p);
+    let suits = |gear: &usize| rpm_in(car, *gear, p.start_speed) < shifts.down;
     let highest = car.params.gear_ratios.len();
     let gear = (1..highest).find(suits).unwrap_or(highest);
     car.place(x, y, aim.heading, p.start_speed, gear, p.tyre_temp, world);

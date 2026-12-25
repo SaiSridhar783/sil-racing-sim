@@ -1,5 +1,7 @@
 //! Calibration: everything the firmware knows about the car, and every tuning value. SI units, pressure in bar.
+//! What belongs to the engine can be replaced by a coding message, see `coding`.
 //! Wheels are FL, FR, RL, RR = 0..3.
+use core::ops::RangeInclusive;
 
 // ---- Tasks ---------------------------------------------------------------------------------
 
@@ -47,6 +49,7 @@ pub const CALIPER_BLEED: f32 = 0.221_2; // 8 ms falling
 pub const ENGINE_INERTIA: f32 = 0.12; // kg m²
 pub const DRIVELINE_EFFICIENCY: f32 = 0.92;
 pub const CLUTCH_CAPACITY_NM: f32 = 900.0;
+pub const FINAL_DRIVE: f32 = 4.05;
 /// Engine turns per wheel turn, final drive included, first to sixth.
 pub const OVERALL_RATIO: [f32; 6] = [12.96, 8.91, 6.885, 5.589, 4.698, 4.05];
 pub const TOP_GEAR: u8 = 6;
@@ -74,21 +77,23 @@ pub const TORQUE_MAP: [(f32, f32); 15] = [
     (10000.0, 150.0),
 ];
 
+/// Index of the greatest torque in the map.
+pub const TORQUE_PEAK: usize = 7;
+
 /// Friction torque of the engine, N m.
 pub fn engine_friction(rpm: f32) -> f32 {
     18.0 + 0.0075 * rpm
 }
 
-/// Engine turns per wheel turn; 0 in neutral.
-pub fn overall_ratio(gear: u8) -> f32 {
-    let index = usize::from(gear).wrapping_sub(1);
-    OVERALL_RATIO.get(index).copied().unwrap_or(0.0)
-}
-
-/// Engine speed that matches a rear rim speed, m/s, in a gear.
-pub fn matching_rpm(rear_speed: f32, gear: u8) -> f32 {
-    rear_speed / REAR_RADIUS_M * overall_ratio(gear) * RPM_PER_RAD_S
-}
+/// What a coding message may ask for. Wide enough for any engine that fits, narrow enough to refuse nonsense.
+pub const CODED_REV_LIMIT: RangeInclusive<f32> = 5000.0..=10_000.0;
+pub const CODED_LAUNCH_RPM: RangeInclusive<f32> = 3000.0..=8000.0;
+/// Without boost, N m.
+pub const CODED_PEAK_TORQUE: RangeInclusive<f32> = 100.0..=CLUTCH_CAPACITY_NM;
+pub const CODED_PEAK_TORQUE_RPM: RangeInclusive<f32> = 2000.0..=9000.0;
+pub const CODED_SHARE_AT_LIMIT: RangeInclusive<f32> = 0.4..=1.0;
+pub const CODED_INERTIA: RangeInclusive<f32> = 0.05..=0.30;
+pub const CODED_FINAL_DRIVE: RangeInclusive<f32> = 2.5..=5.0;
 
 // ---- Receive supervision -------------------------------------------------------------------
 
@@ -200,15 +205,17 @@ pub const CLUTCH_CLOSED_RPM: f32 = 2200.0;
 
 // ---- Gears ---------------------------------------------------------------------------------
 
-pub const DOWNSHIFT_MAX_RPM: f32 = 8900.0;
+/// A downshift may bring the engine this close to the rev limit, rpm.
+pub const DOWNSHIFT_MARGIN_RPM: f32 = 100.0;
 /// The intake needs this long to fill; neutral alone lasts only 45 ms.
 pub const BLIP_FILL_MS: u32 = 50;
 pub const REFUSED_CODE_MS: u32 = 500;
 
 // ---- Torque arbitration --------------------------------------------------------------------
 
-pub const REV_LIMIT_START_RPM: f32 = 8800.0;
-pub const REV_LIMIT_FULL_RPM: f32 = 9000.0;
+pub const REV_LIMIT_RPM: f32 = 9000.0;
+/// The limiter cuts more and more over this range below the limit, rpm.
+pub const REV_LIMIT_RANGE: f32 = 200.0;
 /// Intake flow above the demand that ignition leaves alone; hides the noise of the plate sensor.
 pub const FLOW_TOLERANCE: f32 = 0.02;
 /// Plate opening allowed without a `Powertrain` frame.
@@ -221,6 +228,14 @@ pub const PEDAL_RELEASED: f32 = 0.05;
 pub const PLATE_EXCESS: f32 = 0.10;
 /// Time a pedal or plate disagreement must last.
 pub const DISAGREEMENT_MS: u32 = 100;
+
+/// Engine and rear wheels turn at a fixed ratio while the clutch is closed. If it differs from the known one by more than this
+/// share for so long, the engine is not the one the firmware works for. A coding would have come twice in that time.
+pub const RATIO_TOLERANCE: f32 = 0.05;
+pub const WRONG_RATIO_MS: u32 = 250;
+pub const RATIO_CHECK_MIN_RPM: f32 = 2500.0;
+/// Rev limit for an engine of which nothing is known: 300 below the lowest redline of all that fit the car, rpm.
+pub const UNKNOWN_ENGINE_RPM: f32 = 6500.0;
 
 pub const SENSOR_CHECK_MIN_SPEED: f32 = 3.0; // m/s
 pub const DEAD_MS: u32 = 10;

@@ -3,7 +3,7 @@
 use crate::body::BUMP_STOP;
 use crate::tyre::curve;
 use crate::vector::{Vector, add, length};
-use crate::{Car, CarParams, Controls, GRAVITY, Ground, Terrain};
+use crate::{Car, CarParams, Controls, ENGINES, GRAVITY, Ground, Terrain};
 use std::f64::consts::TAU;
 
 const DT: f64 = 0.00025;
@@ -355,6 +355,69 @@ fn mirrored_inputs_give_mirrored_motion() {
     for i in 0..4 {
         near(car.wheels[i].omega, mirrored.wheels[i ^ 1].omega);
         near(car.wheels[i].travel, mirrored.wheels[i ^ 1].travel);
+    }
+}
+
+#[test]
+fn engines_make_the_power_of_the_race_cars() {
+    let known = [370.0, 440.0, 405.0, 430.0, 440.0, 430.0, 255.0];
+    for (engine, known) in ENGINES.iter().zip(known) {
+        let power = |rpm: u32| {
+            let rpm = f64::from(rpm);
+            engine.full_throttle_torque(rpm) * rpm * TAU / 60_000.0
+        };
+        let most = (1000..engine.redline as u32).map(power).fold(0.0, f64::max);
+        assert_near(most, known, 0.01);
+        let peak = engine.full_throttle_torque(engine.peak_torque_rpm);
+        assert!(engine.torque.iter().all(|row| row[1] <= peak));
+    }
+}
+
+/// The firmware's limiter closes 300 below the redline.
+#[test]
+fn every_engine_runs_out_of_revs_at_the_same_road_speed() {
+    for engine in &ENGINES {
+        assert_near(
+            (engine.redline - 300.0) / engine.final_drive,
+            9000.0 / 4.05,
+            1e-3,
+        );
+    }
+}
+
+/// Torque in third gear, 0.15 s, 1.5 s and, with the foot off again, 1.7 s after full throttle; as a share of what the curve says.
+#[test]
+fn boost_comes_late_and_goes_quickly() {
+    for (index, engine) in ENGINES.iter().enumerate().skip(1) {
+        let mut car = Car::new(CarParams::with_engine(index));
+        car.place(0.0, 0.0, 0.0, 35.0, 3, BEST_TEMPERATURE, &mut flat());
+        let mut run = |seconds: f64, throttle: f64| {
+            let controls = Controls {
+                throttle,
+                clutch: 1.0,
+                gear: 3,
+                ..Controls::default()
+            };
+            for _ in 0..(seconds / DT) as u32 {
+                car.step(DT, &controls, &mut flat());
+            }
+            let rpm = car.engine_speed * 60.0 / TAU;
+            (
+                car.engine_torque / engine.full_throttle_torque(rpm),
+                car.boost,
+            )
+        };
+        let (early, _) = run(0.15, 1.0);
+        let (late, full) = run(1.35, 1.0);
+        let (_, after) = run(0.2, 0.0);
+        assert_near(late, 1.0, 0.03);
+        if engine.turbo.is_some() {
+            assert!(early > 0.4 && early < 0.75, "{index}: {early}");
+            assert!(after < 0.4 * full, "{index}: {after} of {full}");
+        } else {
+            assert!(early > 0.95, "{index}: {early}");
+            assert_eq!(full, 0.0);
+        }
     }
 }
 

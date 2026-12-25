@@ -246,6 +246,7 @@ mod tests {
             yaw_rate: f32,
         ) {
             let signals = Signals {
+                boost: 0.0,
                 driver: Driver {
                     brake_bar,
                     ..Driver::default()

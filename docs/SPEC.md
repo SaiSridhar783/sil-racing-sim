@@ -56,7 +56,7 @@ and `src/bench/scenario.ts` are contracts: read them, do not change them without
 ## 3. `vehicle`: the car
 
 ```rust
-pub struct CarParams { pub mass: f64, pub radius: [f64; 4], pub gear_ratios: [f64; 6], pub final_drive: f64,
+pub struct CarParams { pub mass: f64, pub radius: [f64; 4], pub gear_ratios: [f64; 6], pub engine: &'static Engine,
     pub drag_area: f64, pub downforce_area: [f64; 2], /* the rest of the table, same style */ }   // Default = the table below
 impl CarParams { /// Greatest drive force at the contact patches at this speed, best gear, N.
     pub fn drive_force(&self, speed: f64) -> f64; }
@@ -76,6 +76,7 @@ pub struct Car {
     pub engine_speed: f64,         // rad/s
     pub engine_torque: f64,
     pub plate: f64,
+    pub boost: f64,                // bar above the atmosphere
     pub gear: usize,               // engaged, 0 while shifting
     // everything else is private
 }
@@ -147,8 +148,42 @@ Each rear wheel receives e G T_c / 2. The torque difference between the rear whe
 overrun.
 
 *Engine.* Net torque = flow · (1 - ign_cut) · (curve(rpm) + friction(rpm)) - friction(rpm). `flow` follows the plate through a 25 ms
-actuator and a 25 ms manifold lag; `ign_cut` acts at once. Below 1400 rpm an idle valve adds up to 80 N m. Nothing in the
+actuator and a 25 ms manifold lag; `ign_cut` acts at once. Below idle + 137 rpm an idle valve adds up to 80 N m. Nothing in the
 engine protects it from over-revving: that is the firmware's job.
+
+*Turbo.* `curve` is the torque with full boost p_full(rpm), which rises from nothing at the first spool speed to its greatest value at the
+second. The boost p follows flow · p_full through one lag upwards and a shorter one downwards, and the burning torque is multiplied by
+(1 + p) / (1 + p_full). An ignition cut costs no boost: what does not burn in the cylinder burns in the exhaust.
+
+*Engines* (`engine.rs`), chosen by the rig parameter `engine`. The order is that of `src/ui/teardown/engines.ts`; a test compares the
+redlines. All cars weigh the same, as the rules of the class balance them. Every final drive makes the engine run out of revs, 300
+below its redline, at the same road speed.
+
+| `engine` | like | peak power | peak torque | redline, idle | inertia, kg m² | boost, spool, lag up / down | final drive |
+|---|---|---|---|---|---|---|---|
+| 0 flat-six 4.2 l | Porsche 911 GT3 R | 370 kW at 8000 | 485 N m at 6500 | 9300, 1263 | 0.12 | | 4.05 |
+| 1 V6 3.0 l | Ferrari 296 GT3 | 440 kW at 7250 | 710 N m at 5500 | 8000, 1250 | 0.11 | 1.3 bar, 1500-3500 rpm, 0.25 / 0.10 s | 3.465 |
+| 2 V8 6.2 l | Mercedes-AMG GT3 | 405 kW at 6800 | 630 N m at 5000 | 7500, 1100 | 0.17 | | 3.24 |
+| 3 V10 5.2 l | Lamborghini Huracán GT3 | 430 kW at 8000 | 575 N m at 6500 | 8500, 1200 | 0.14 | | 3.69 |
+| 4 V12 5.9 l | Aston Martin V12 Vantage GT3 | 440 kW at 6750 | 700 N m at 5500 | 7500, 1050 | 0.18 | | 3.24 |
+| 5 straight-six 3.0 l | BMW M4 GT3 | 430 kW at 6300 | 700 N m at 5000 | 7000, 1100 | 0.15 | 1.3 bar, 1300-3000 rpm, 0.32 / 0.12 s | 3.015 |
+| 6 inline-four 2.0 l | Audi RS 3 LMS | 255 kW at 6200 | 420 N m at 5000 | 6800, 1200 | 0.10 | 1.2 bar, 1500-3300 rpm, 0.40 / 0.15 s | 2.925 |
+
+Known: capacity, power, the torque of the V6, the V12 and the inline-four. The rest is estimated. Friction is the flat-six's everywhere.
+
+What the finished car does with them, seed 1. The laps are flying laps, dry and at grip 0.6:
+
+| engine | 0-100 km/h | 0-200 km/h | top speed | lap, dry | lap, wet |
+|---|---|---|---|---|---|
+| flat-six | 3.01 s | 9.76 s | 279 km/h | 83.66 s | 101.24 s |
+| V6 | 2.67 s | 7.90 s | 287 km/h | 81.78 s | 99.93 s |
+| V8 | 2.89 s | 8.98 s | 286 km/h | 82.82 s | 100.59 s |
+| V10 | 2.79 s | 8.44 s | 287 km/h | 82.18 s | 100.22 s |
+| V12 | 2.73 s | 8.13 s | 287 km/h | 81.79 s | 99.85 s |
+| straight-six | 2.84 s | 8.53 s | 286 km/h | 82.63 s | 100.27 s |
+| inline-four | 4.47 s | 16.09 s | 239 km/h | 89.32 s | 105.73 s |
+
+Except for the flat-six and the inline-four they run out of revs in sixth before air drag stops them.
 
 *Gearbox.* A changed target gear gives 45 ms of neutral, then the new gear engages.
 
@@ -165,17 +200,17 @@ by caliper torque times wheel speed, cooled by (15 + 1.35 v) W/K to 25 degC air.
 | tyre vertical stiffness, N/m | 290e3 | 310e3 | | roll / pitch / yaw inertia, kg m² | 420 / 1650 / 1850 |
 | track width, m | 1.68 | 1.66 | | drag area C_d A, m² | 1.10 |
 | rolling radius R, m | 0.340 | 0.354 | | downforce area front / rear, m² | 1.25 / 1.75 |
-| wheel inertia, kg m² | 1.5 | 1.9 | | engine inertia, kg m² | 0.12 |
+| wheel inertia, kg m² | 1.5 | 1.9 | | | |
 | nominal load F_z0, N | 3500 | 4200 | | gear ratios | 3.20 2.20 1.70 1.38 1.16 1.00 |
-| mu_x0 / mu_y0 | 1.72 / 1.70 | 1.74 / 1.70 | | final drive, efficiency | 4.05, 0.92 |
+| mu_x0 / mu_y0 | 1.72 / 1.70 | 1.74 / 1.70 | | efficiency of gearbox and final drive | 0.92 |
 | peak slip s_xp / s_yp | 0.12 / 0.115 | 0.12 / 0.105 | | clutch capacity, N m | 900 |
 | shape C, load sensitivity k | 1.5, 0.11 | 1.5, 0.11 | | friction torque, N m | 18 + 0.0075 rpm |
 | relaxation long. / lat., m | 0.12 / 0.30 | 0.12 / 0.30 | | full lock at the road wheels, rad | 0.42 |
 | brake gain, N m/bar | 45 | 26 | | hydraulic lag apply / release, ms | 12 / 8 |
 
-Torque curve (rpm: N m): 1000: 250, 2000: 330, 3000: 390, 4000: 430, 5000: 460, 6000: 480, 6500: 485, 7000: 478,
+Torque curve of the flat-six (rpm: N m): 1000: 250, 2000: 330, 3000: 390, 4000: 430, 5000: 460, 6000: 480, 6500: 485, 7000: 478,
 7500: 462, 8000: 440, 8500: 408, 9000: 360, 9500: 280, 10000: 150; 0 at 0 and at 10500. `drive_force` assumes peak torque below
-6500 rpm in every gear, as if the clutch slipped.
+its engine speed in every gear, as if the clutch slipped.
 
 Representative of the class, not measurements of one car. The whole car reaches about 1.63 g at 30 m/s and 2.16 g at 65 m/s, front
 axle first; 200-0 km/h takes 77 m at ideal slip and 96 m with locked wheels; top speed is 280 km/h.
@@ -193,6 +228,8 @@ axle first; 200-0 km/h takes 77 m at ideal slip and 96 m with locked wheels; top
 | Mirrored inputs give mirrored motion | 1e-9 |
 | Coasting in neutral and braking never add energy, counting springs, tyre deflection and the energy stored in s' | always |
 | Halving dt changes a 200-0 km/h stop | < 0.5 % |
+| Peak power of every engine against the table; road speed at which each runs out of revs | 1 %, 0.1 % |
+| Full throttle in third: torque after 0.15 s without turbo and with one; after 1.5 s; boost 0.2 s after lifting | > 95 %, 40-75 %; 97-103 %; < 40 % |
 | Locked-wheel stop is longer than the ideal-slip stop | > 10 % |
 | Over a crest the car unloads, through a dip it loads up, by m v² kappa_v | 5 % |
 | Brake torque step to half the peak force at 3, 10, 30 m/s in neutral, and at 3 and 10 m/s in first: oscillation of slip after 150 ms, trend removed, against the first swing | < 5 % |
@@ -280,6 +317,16 @@ impl Ecu {
 Constants the firmware knows about the car (gear ratios, radii, axle positions, brake gains, wheel and engine inertias, hydraulic and
 throttle lags, torque map, mass) are its own calibration data in `cal.rs`, as in a real ECU. It must not depend on `vehicle`,
 `track` or `rig`.
+
+**Engine coding** (`coding.rs`). The calibration describes the flat-six. Any other engine sends `EngineCoding` every 100 ms: rev limit (300 below
+the redline), launch speed, peak torque without boost with its speed and what is left of it at the limit, inertia, final drive. The flat-six
+sends nothing, so its runs are what they were before there was a choice. The first plausible coding replaces rev limit, launch speed, ratios,
+inertia and torque map, and counts until the next power-up; the map below the peak is the flat-six's, stretched, and a parabola above it. Boost is
+measured, in the `Powertrain` frame, and multiplies the torque model by 1 + p.
+A number no engine in this car can have means the whole message is refused: `WRONG_ENGINE`, and the calibration stays. `WRONG_ENGINE` also comes up when
+engine and rear wheels turn at a ratio more than 5 % off for 250 ms with the clutch closed, off the brakes, above 2500 rpm: the coding is
+missing or belongs to another engine. The rev limit then drops to 6500 rpm, 300 below the lowest redline of all, until a good coding arrives if there was
+none. Brakes, traction control and gears carry on.
 
 | task | period | job |
 |---|---|---|
@@ -374,6 +421,7 @@ after a lift or a blip.
 | IMU lost | 75 ms | on the brakes the reference integrates the deceleration the tyres must be producing, (132 (road_FL + road_FR) + 73 (road_RL + road_RR) + 0.67 v² + 160) / 1365, `road` from `abs.rs`; yaw rate = v · steer / 2.66 | degraded |
 | Powertrain frame lost | 75 ms | no gear changes, plate capped at 50 % times clutch engagement; rev limiter and clutch use the rear wheels: 9.55 · w / 0.354 · ratio of the last engaged gear | degraded |
 | Dash frame lost | 600 ms | keep the last dial settings | normal |
+| Engine coding impossible, or the engine turns at the wrong ratio | 100 ms, 300 ms | see engine coding | degraded |
 
 Lost-frame codes clear when the frame is back.
 
@@ -419,7 +467,8 @@ tyres have left, since full ABS braking leaves the front tyres nothing to steer 
 7 % slower and eases off when a front wheel locks. Shifts up at
 8300 rpm once the next gear would turn above 4000 rpm at the present road speed, but holds the gear to 8800 rpm if the speed limit 0.5 s
 ahead is already below the present speed; shifts down when the lower gear would be under 7600 rpm, but
-never into first above 8 m/s. Above 0.10 rad of sideslip it comes off the brakes, above 0.35 off the throttle too. Standing start: launch button and full throttle, release at t = 2 s.
+never into first above 8 m/s. Those are the flat-six's numbers. With another engine 4000, 7600 and 8800 move with the rev limit, and the upshift comes 100 rpm
+before the limiter begins to cut: the gears are so close that every engine laps fastest that way. Above 0.10 rad of sideslip it comes off the brakes, above 0.35 off the throttle too. Standing start: launch button and full throttle, release at t = 2 s.
 
 On the pad it steers, shifts, and holds `start_speed` with the throttle until the host sets `in_throttle` or `in_brake`; from a standing start
 its feet stay off.
@@ -448,7 +497,7 @@ Pad runs hold their start speed until the event. *Pedal* = full brake at t = 2 s
 hypot(fx, fy) / sum of f_max over the four wheels, from 0.2 s after the pedal to 15 km/h. *Lock* = longest unbroken time any wheel has slip < -0.9
 above 15 km/h; limit 100 ms everywhere (FMVSS 135 S7.5.2(d); UN R13-H Annex 6 5.3.6 tolerates locking below 15 km/h). A control run switches the
 function off and must show the hazard, or the scenario is void. Faults hit at the pedal unless stated, when the last good value is most wrong. In
-every run without an injected fault `ecu_dtc` stays 0 (DOWNSHIFT_REFUSED aside), `ecu_alive` stays 1 and rpm stays under 9300. A run that reaches
+every run without an injected fault `ecu_dtc` stays 0 (DOWNSHIFT_REFUSED aside), `ecu_alive` stays 1 and rpm stays under the redline (9300). A run that reaches
 its time limit before its goal fails. Where the driver's own gear changes would spoil a measurement the paddles are held at 0.
 
 | id, requirement | runs | pass when | why |
@@ -478,6 +527,10 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 | WSS-3 Two dead sensors mean plain brakes | A both fronts dead 1.5 s before the pedal; B FR erratic from 0.3 s into the stop; C healthy | A mean front bar >= 100, both codes within 100 ms; B code within 100 ms, distance <= 1.25 x C | section 5; R13-H 4.2 |
 | PWR-1 Survives a restart at speed | A 250 km/h full throttle, rebootEcu(100) at 1 s; B 200 km/h stop; C same, rebootEcu(100) 0.5 s after the pedal; D as C, grip 0.6, rebootEcu(300) | A stays in sixth, rpm <= 9000, torque > 200 N m within 300 ms of power returning; C distance <= 1.25 x B; C, D no lock > 100 ms from 150 ms after power returns | first gear at 250 km/h is 24277 rpm; locked wheels read zero, which is not standstill |
 | ETC-1 Cuts the ignition when the throttle jams open | 45 m/s, full throttle, fault_plate at 1.4 s, pedal to 20 % at 1.5 s | torque <= 0 from 1.8 s on | Formula SAE IC.4.7 allows 1 s |
+| ENG-1 Holds the rev limit of every engine | engines 1 to 6, each: first gear, full throttle from 10 m/s, mu 0.05 from x 12 m, TC 0, 3 s | rpm <= redline; mean of the last second >= redline - 600 | the limiter closes at redline - 300 and begins 200 earlier; the V6 with free wheels gains 40 rpm/ms, times 10 ms of loop |
+| ENG-2 Refuses and takes downshifts for every engine | engines 1 to 6, each: 245 km/h, a down pull every 250 ms from 0.2 s, 35 % pedal from 1.0 s until 50 km/h | rpm <= redline - 300; gear <= 2 at 50 km/h | as REV-1 |
+| ENG-3 Launches and corners with every engine | engines 1 to 6, each: grid at start_s -8, 18 s, into the esses | 100 km/h within 4.9 s; rear slip > 0.24 for <= 150 ms; never off the road; no trouble code | the inline-four pulls first gear with 7.5 m/s², 3.7 s to 100 km/h, plus a third |
+| ENG-4 Survives a coding that is damaged or missing | engine 6 without coding: first gear flat out, standing start, 200 km/h stop against one with coding; engine 2 flat out: half of the codings corrupted; unplugged from 0.5 s; rebootEcu(100) at 250 km/h | no coding: rpm <= redline, WRONG_ENGINE within 400 ms, mean of the last second >= redline - 600, stop <= 1.05 x; damaged and unplugged later: rpm <= redline - 250, no code in the end; restart: no code, torque > 200 N m within 300 ms | 9000 rpm would destroy an engine built for 6800; 250 ms of patience plus the report |
 | DIAL-1 A higher dial intervenes earlier | 200 km/h stops at ABS 2 and 10; full throttle from 10 m/s, wet, at TC 2 and 10 | mean slip at 2 exceeds that at 10 by >= 0.02 in both pairs | nothing else notices a reversed dial |
 | LAP-1 Flying lap, dry | circuit, start_s -300, start_speed 50 (a standing start would cross the line too slowly for a flying lap) | last_lap_valid 1; last_lap from 1.00 to 1.06 x ideal_lap | drv_push 0.96 costs 1.027 on a point-mass lap, plus 3 % for human lag and shifts; under 1.00 car and line disagree about grip; the laps are the only runs past 65.5 s, where a 16-bit ms timer wraps |
 | LAP-2 Flying lap, wet | A as LAP-1, grip 0.6; B same at drv_push 0.8 for 130 s | A same, up to 1.07; A, B no trouble code | 1.036 on the same calculation; in B the rear right wheel repeats itself for 60 ms in turn 1 of the second lap, like a frozen sensor |
@@ -498,7 +551,7 @@ offset never subtracted; yaw-rate correction with the wrong sign; traction slip 
 edge; no blip; refusal computed with the current gear's ratio; CRC result ignored; alive counter ignored; timeouts in ms counted in 5 ms ticks; lost Driver
 frame read as 0 bar; last acceleration reused after IMU loss; pedal difference without its absolute value; blind wheel follows the other axle; blind rear wheel takes
 all that the healthy one stands; wheel held by 150 N m counts as rolling; valves close 120 ms after a restart whatever the wheels do; `Ecu::new` state
-not cleared by init; first gear commanded before the gearbox is heard. `builds/` keeps three of the compiled defects for the pit wall.
+not cleared by init; first gear commanded before the gearbox is heard; coded rev limit ignored; coded final drive ignored; engine at the wrong ratio not noticed. `builds/` keeps three of the compiled defects for the pit wall.
 
 ## 9. Pit wall (`src/ui`)
 
@@ -525,9 +578,46 @@ result. The three firmwares in `builds/defects/` can be chosen for either car.
 **Rewind.** The session keeps one moment (`Sim.save`) per simulated second for ten seconds. Backspace or the button takes both cars back 5 s, bit for bit, with their
 charts, gap and laps. Dials, firmware and faults keep their present setting, so the same corner can be driven again with different electronics.
 
+**Engines.** `Session.fitEngine(car, id)` puts one of the seven engines into a car and sends both back to the grid; `engineOf(car)` says which one it has. The engine stays through
+rewind, scene changes and new firmware. The timing tower names it unless it is the flat-six, and the rev bar on the dash ends at its redline (channel `redline`).
+
 **Modes.** *Watch*: two builds or two dial settings race. *Drive*: take over car A. *Break*: faults on car B; car A stays healthy as the reference. *Prove*: run
 the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, LAP-1, LAP-2; the rest show a result line). *Bring your
 own*: each build name in the timing tower is a button that opens a file picker and accepts a dropped `.wasm`.
+
+**Teardown.** *Teardown*, the fifth tab, shows the car in parts, down to screws, seals and bearing balls: 4,254 pieces of 765 kinds with the V8, about 2,027 of them
+fasteners. The race stands still meanwhile and goes on when the tab is left. From 900 to 1099 px wide its controls stand above the tabs. Its shapes are given back to the memory a minute later.
+
+| what one does | what happens |
+|---|---|
+| Take apart, slider | the car comes apart by system; with a system open, that system comes apart part by part. What goes furthest leaves first |
+| click a part | names it, with its size or material and what it is there for |
+| double click, Open | takes its system out of the car; inside a system, goes close to the part. Look closer picks a direction from which the part is not hidden |
+| Show only this, a group's heading | leaves the rest out |
+| Run | the engine turns at 4 to 600 rev/min, casings turn to glass, cylinders light up in firing order; Sound plays it |
+| Cut open | a plane along length, width or height, from either side; cut faces are red |
+| Find a part | narrows the list by name |
+| engine list, Race this engine | swaps the engine and its exhaust; puts it into car A and goes to the grid |
+| drag, right drag or shift, wheel or pinch | turn, move, come closer, towards what is under the pointer |
+| arrows, + and -, Escape | turn, zoom, one step back |
+
+*Parts.* A `Part` (`part.ts`) is a shape, the places where its copies sit, a specification and a reason. A place knows two ways out: `away` when its system comes apart,
+`out` when the car does. Everything about an engine follows from its line in `engines.ts`: layout, bank angle, bore, stroke, crankshaft and firing order. `fit.ts` holds the
+points where systems meet, so any engine fits the same car. The panels are cut from the surface of `scene/body.ts` and wear `scene/livery.ts`, so the assembled car is the one
+that races.
+
+*Shapes* are made on demand, in web workers on half of the processor's threads. Machined parts are turned, cut and swept in `shapes.ts`. Castings and forgings are described in
+`sculpt.ts` as distances to a surface, which lets bodies flow into each other, and `crates/sculpt` turns them into triangles. `pack.ts` shares corners and adds two simpler
+versions of each shape, at most 0.6 % and 2.5 % of its radius off. What can be seen is made first, from the outside in: body, wheels, brakes, suspension, chassis, then the rest.
+Measured in headless Chrome: the painted car stands there after 6 s, all 761 shapes after 24 to 30 s.
+
+*Light.* A photo studio instead of the circuit's sun: soft boxes, a floor that mirrors, one shader for metal, rubber, carbon and paint, and no textures from files. While something
+moves, one quick picture follows the other. Once all is still, 48 pictures are added up, each with the camera shifted by a fraction of a pixel and the shadow cast from another
+direction; that gives smooth edges, soft shadows and dark gaps. The budget for the race picture (draw calls, triangles) does not hold here.
+
+*Speed.* While the camera moves, a part is drawn in the simplest version that is at most 2 pixels off (0.5 once still) and not at all below 0.7 pixels. For the assembled car
+`lookout.ts` also leaves out what others hide: when all shapes are there it looks at the car once from each of 160 directions and draws what shows from any direction within 28
+degrees. Added-up pictures show everything. Turning the whole car at 1600 x 900: 43 to 51 pictures a second, 35 to 38 with everything drawn.
 
 **Picture.** `WebGLRenderer({ antialias: true })` straight to the canvas, `NeutralToneMapping`, no EffectComposer, bloom, `transmission` or clearcoat; glow is an additive
 sprite. Drawing buffer at most 1.0 megapixel: pixelRatio = min(devicePixelRatio, sqrt(1e6 / (w h))). One light, a 1024 px shadow map that only the cars cast into. At most
@@ -559,16 +649,17 @@ whether a wheel is turning), one canvas texture for numbers, shut lines, ducts a
 
 | sound | made from | driven by |
 |---|---|---|
-| engine | `PeriodicWave` at rpm / 120 Hz, so harmonic n is engine order n / 2. On load, order: amplitude 1.5: .34, 3: 1, 4.5: .24, 6: .68, 7.5: .16, 9: .48, 12: .36, 15: .28, 18: .22. Overrun 1.5: .42, 3: 1, 4.5: .22, 6: .40, 9: .20, 12: .10. Then tanh shaper, +5 dB at 240 Hz, +4 dB at 950 Hz, low-pass at 900 + 5200 load rpm / 8500 Hz | load = plate (1 - ign_cut) crossfades the two |
-| traction control, limiter | third wave with pulses missing, order: amplitude 1: .50, 2: .46, 3: 1, 4: .30, 5: .28, 6: .60, 9: .40 | gain min(1, 1.6 ign_cut) while gear > 0 |
+| engine | `voice.ts`: `PeriodicWave`s at rpm / 120 Hz, so harmonic n is engine order n / 2, computed from every cylinder's firing angle, bank and header length; the far exhaust pipe at 0.55 and 8 cm later. Waves for low and high revs, load and overrun are mixed. Then tanh shaper, +5 dB at redline / 40 Hz, low-pass at 900 + 5200 load rpm / redline Hz, half of that with a turbo; without a turbo an intake wave through a band-pass at redline / 9.8 Hz | load = plate (1 - ign_cut) |
+| turbo | one sine per turbocharger at up to 2700 sqrt(turbos / litres) Hz, band-passed noise at the same pitch, 0.25 s of noise at 2.6 kHz on lifting | boost follows plate x min(1, 1.6 rpm / redline), 0.35 s up, 0.6 s down |
+| traction control, limiter | the same with every third ignition missing | gain min(1, 1.6 ign_cut) while gear > 0 |
 | upshift | engine gain to 0.05 for 45 ms, then a 60 ms noise crack at 1.8 kHz | gear becomes 0 with brake = 0 |
-| lift-off and downshift | 15-40 ms noise bursts through 700 Hz, 8-14 a second for 0.6 s | plate < 0.15 and rpm > 5500 |
+| lift-off and downshift | 15-40 ms noise bursts through 700 Hz, 8-14 a second for 0.6 s | plate < 0.15 and rpm > 0.6 redline, half as strong with a turbo |
 | gear whine | sine at 12.2 x mean rear omega Hz, -24 dB | omega |
 | tyres | band-passed noise at 420 Hz, Q 4, or 260 Hz when \|slip\| > 0.6; slicks moan, they do not squeal | clamp((sat - 0.9) / 0.5, 0, 1) x fz / 4000, asphalt only |
 | kerb, off road | pulses at \|vx\| / 0.3 Hz; noise below 350 Hz | surface 1; 2 or 3 |
 | wind | noise below 400 + 12 v Hz, gain (v / 80)² | speed |
 
-For trackside cameras multiply every frequency by 343 / (343 + rate of change of distance). The other car uses the engine rows only, at gain 1 / (1 + distance / 8).
+The output bends peaks above 0.6 and never exceeds 0.98. For trackside cameras multiply every frequency by 343 / (343 + rate of change of distance). The other car uses the engine rows only, at gain 1 / (1 + distance / 8).
 
 **Driving.** Any driving key takes over car A from a rolling start (`start_s = -150`, `start_speed = 45`). Car B is the same build driven by the model at `drv_push = 0.85`, to chase. Arrows or WASD
 drive, R puts the car back (`in_recover`), C changes camera, 1/2 and 3/4 turn the TC and ABS dials, M is sound. Gears stay automatic until Q or E is pressed. Every frame, from channels:
@@ -595,9 +686,9 @@ Throttle and brake keys ramp from 0 to 1 in 0.10 and 0.12 s. There is no other a
 | gear / speed / gap digits | 42 / 26 / 17 | 56 / 34 / 20 | 72 / 44 / 25 |
 | caption | 16, above the dash | 22, top centre | 28, top centre |
 | text | 12 | 13 | 15 |
-| tabs Watch, Drive, Break, Prove | row under the picture | bottom left | bottom left |
+| tabs Watch, Drive, Break, Prove, Teardown | row under the picture | bottom left | bottom left |
 | telemetry | under the picture, 150 high | drawer 128 high, key T | drawer 200 high |
-| sheet for Drive, Break, Prove | under the picture | 320 wide from the right, map moves into its header | 380 wide |
+| sheet for Drive, Break, Prove, Teardown | under the picture | 320 wide from the right, map moves into its header | 380 wide |
 
 Under 900 px the picture is min(56.25vw, 58vh) high and stays put while the rest scrolls. Order of importance: (1) the cars; (2) one tag above each car with the single most important thing
 happening to it, in this order: off the road, wheels locked, wheels spinning, limp or degraded, ABS, traction control, launch; shown for at least 0.6 s; (3) the gap in the tower; (4) dash of the followed car: gear,
@@ -607,8 +698,12 @@ Dark surfaces. Car A is always `#338ced`, car B always `#e76624`: livery, map, c
 
 ## 10. Simplifications
 
-No tyre camber, wear or aligning torque. No wind, ride-height or yaw effects on aero. No anti-dive or roll-centre geometry. Continuous ignition cut rather than individual cylinders. Cars are ghosts to
+All engines share one friction curve and one gearbox, and a turbo has no wastegate, surge or speed of its own beyond a lag. No tyre camber, wear or aligning torque. No wind, ride-height or yaw effects on aero. No anti-dive or roll-centre geometry. Continuous ignition cut rather than individual cylinders. Cars are ghosts to
 each other. Bus timing has 1 ms resolution and no arbitration.
+
+In the teardown, engine figures are partly estimated, and no part is a copy of a real one. Gearbox, driveshafts, wiring and everything outside engine and exhaust are the same for all
+engines: the gearbox shows one final drive, and with straight engines probe sockets on the rear loom may stay empty. The running engine shows motion and firing order, not gas or
+heat. Pieces pass through each other on their way out.
 
 ## 11. House rules
 

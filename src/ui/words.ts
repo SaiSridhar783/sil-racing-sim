@@ -11,6 +11,7 @@ export const MESSAGE_WORDS: Readonly<Record<MessageName, string>> = {
   Driver: "Pedals and steering",
   Powertrain: "Engine and gearbox",
   Dash: "Dash dials",
+  EngineCoding: "Engine coding",
   TorqueCmd: "Engine command",
   BrakeCmd: "Brake command",
   Status: "ECU status",
@@ -29,6 +30,7 @@ const TROUBLE_WORDS: Readonly<Record<(typeof TROUBLE)[number], string>> = {
   PEDAL_MISMATCH: "The two pedal sensors disagree",
   DOWNSHIFT_REFUSED: "Downshift refused, it would over-rev the engine",
   THROTTLE_STUCK: "Throttle is open further than asked",
+  WRONG_ENGINE: "The engine is not the one the ECU was told about",
 };
 
 export const troubles = (sim: Sim) => {

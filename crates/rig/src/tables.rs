@@ -46,6 +46,8 @@ table! {
         start_speed = 0.0,
         /// (init) degC
         tyre_temp = 85.0,
+        /// (init) Index into `vehicle::ENGINES`: flat-six, V6, V8, V10, V12, straight-six, inline-four.
+        engine = 0.0,
         /// Multiplies tyre-road friction everywhere. 1 = dry, 0.6 = wet.
         grip = 1.0,
         /// Two rectangles with their own friction multiplier: (s, n) on the circuit, (x, y) on the pad.
@@ -108,6 +110,8 @@ table! {
         master_bar = 0.0,
         plate = 0.0, ign_cut = 0.0, clutch = 0.0,
         rpm = 0.0, engine_torque = 0.0,
+        /// Highest speed the engine survives, rev/min, and intake pressure above the atmosphere, bar.
+        redline = 0.0, boost = 0.0,
         /// Engaged gear; 0 while shifting.
         gear = 0.0,
         /// Position along the circuit and lateral offset from the centreline (left positive).

@@ -1,6 +1,7 @@
 //! The driver: sees where the car really is, like a person looking out of the window, but has human hands and feet.
 
 use crate::actuators::master_bar;
+use crate::coding::rev_limit;
 use crate::grip::{self, GRAVITY};
 use crate::pose::Pose;
 use crate::sensors::{Inputs, rpm};
@@ -8,7 +9,7 @@ use crate::tables::Params;
 use crate::world::{Aim, World, wrap};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use track::Limits;
-use vehicle::Car;
+use vehicle::{Car, ENGINES};
 
 const TICK: f64 = 0.001;
 
@@ -73,18 +74,42 @@ const GENTLE_THROTTLE: f64 = 0.4;
 const GENTLE_UNTIL: f64 = 15.0;
 const OFF_ROAD_BRAKE: f64 = 0.5;
 
-const UPSHIFT_RPM: f64 = 8300.0;
 /// With a braking point this close ahead, s, the driver holds the gear up to the limiter.
 const BRAKING_SOON: f64 = 0.5;
-const HELD_RPM: f64 = 8800.0;
-/// The next gear must turn above this at the present road speed, or the wheels are merely spinning.
-const UPSHIFT_ROAD_RPM: f64 = 4000.0;
-pub const DOWNSHIFT_RPM: f64 = 7600.0;
 /// No first gear above this, m/s.
 const FIRST_GEAR: f64 = 8.0;
 /// A pull on a paddle, and the shortest time from one pull to the next, ms.
 const PULL: u32 = 80;
 const BETWEEN_PULLS: u32 = 220;
+
+/// Upshift for each of `ENGINES`, rev/min. The gears are so close that every one of them is quickest when it is held until just
+/// before the limiter cuts, 200 below the limit; the driver is 100 earlier. The flat-six could be held longer too, for 0.1 s a lap,
+/// but every lap time and every requirement of its firmware was measured like this.
+const UPSHIFT_RPM: [f64; ENGINES.len()] = [8300.0, 7400.0, 6900.0, 7900.0, 6900.0, 6400.0, 6200.0];
+
+/// Engine speeds at which the driver changes gear, rev/min.
+pub struct Shifts {
+    up: f64,
+    /// Before a braking point.
+    held: f64,
+    /// The next gear must turn above this at the present road speed, or the wheels are merely spinning.
+    road: f64,
+    /// The lower gear must turn below this.
+    pub down: f64,
+}
+
+impl Shifts {
+    pub fn new(p: &Params) -> Self {
+        let engine = p.engine as usize;
+        let limit = rev_limit(&ENGINES[engine]);
+        Self {
+            up: UPSHIFT_RPM[engine],
+            held: limit - 200.0,
+            road: limit * 40.0 / 90.0,
+            down: limit * 76.0 / 90.0,
+        }
+    }
+}
 
 pub struct Driver {
     steer: f64,
@@ -112,12 +137,13 @@ pub struct Driver {
     hint: usize,
     /// The car's grip and engine as the driver knows them.
     limits: Limits,
+    shifts: Shifts,
 }
 
 /// Engine speed in this gear at this road speed.
 pub fn rpm_in(car: &Car, gear: usize, speed: f64) -> f64 {
     let p = &car.params;
-    speed / p.radius[2] * p.gear_ratios[gear - 1] * p.final_drive * 60.0 / TAU
+    speed / p.radius[2] * p.gear_ratios[gear - 1] * p.engine.final_drive * 60.0 / TAU
 }
 
 /// `now` moved towards `goal` by at most `step`.
@@ -166,6 +192,7 @@ impl Driver {
             warmth: 1.0,
             hint: usize::MAX,
             limits: grip::limits(&car.params, params.grip),
+            shifts: Shifts::new(params),
         };
         driver.steer =
             driver.front_slip(car, params.start_speed, kappa) + car.params.wheelbase * kappa;
@@ -364,16 +391,16 @@ impl Driver {
         let gear = car.gear;
         let highest = car.params.gear_ratios.len();
         let enough = if self.braking_soon {
-            HELD_RPM
+            self.shifts.held
         } else {
-            UPSHIFT_RPM
+            self.shifts.up
         };
         let up = gear < highest
             && brake == 0.0
             && rpm(car) > enough
-            && rpm_in(car, gear + 1, pose.speed) > UPSHIFT_ROAD_RPM;
+            && rpm_in(car, gear + 1, pose.speed) > self.shifts.road;
         let down = (gear > 2 || gear == 2 && pose.speed < FIRST_GEAR)
-            && rpm_in(car, gear - 1, pose.speed) < DOWNSHIFT_RPM;
+            && rpm_in(car, gear - 1, pose.speed) < self.shifts.down;
         if up || down {
             self.paddles = [up, down && !up];
             self.since_pull = 0;

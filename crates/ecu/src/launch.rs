@@ -1,5 +1,6 @@
 //! Clutch and launch control.
 use crate::cal;
+use crate::coding::EngineData;
 use crate::torque::{Engine, Limit};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +51,7 @@ impl Launch {
     pub fn limit(&self, engine: &Engine, rpm: f32) -> Limit {
         match self.phase {
             Phase::Armed => {
-                let error = rpm - cal::LAUNCH_RPM;
+                let error = rpm - engine.data.launch_rpm;
                 Limit::cut(
                     (engine.cut_for(0.0, rpm) + cal::LAUNCH_HOLD_GAIN * error).clamp(0.0, 1.0),
                 )
@@ -62,7 +63,14 @@ impl Launch {
 
     /// Clutch command, 0 open to 1 clamped. `engine_nm` is what the engine makes, `rear_speed` the rear rim speed
     /// and `shaft_rpm` the engine speed that matches it.
-    pub fn clutch(&mut self, rpm: f32, engine_nm: f32, rear_speed: f32, shaft_rpm: f32) -> f32 {
+    pub fn clutch(
+        &mut self,
+        engine: &EngineData,
+        rpm: f32,
+        engine_nm: f32,
+        rear_speed: f32,
+        shaft_rpm: f32,
+    ) -> f32 {
         let matched = rpm < shaft_rpm + cal::CLUTCH_MATCHED_RPM || rpm < cal::CLUTCH_OPEN_RPM;
         match self.phase {
             Phase::Slipping | Phase::Cancelled if matched => self.phase = Phase::Idle,
@@ -74,14 +82,14 @@ impl Launch {
             Phase::Armed | Phase::Cancelled => 0.0,
             Phase::Dumping { ms } => ms as f32 / cal::CLUTCH_DUMP_MS,
             Phase::Slipping => {
-                let torque = engine_nm + cal::LAUNCH_CLUTCH_GAIN * (rpm - cal::LAUNCH_RPM);
+                let torque = engine_nm + cal::LAUNCH_CLUTCH_GAIN * (rpm - engine.launch_rpm);
                 let blind = rear_speed < cal::LAUNCH_BLIND_SPEED;
                 let most = if blind {
-                    cal::LAUNCH_BLIND_NM
+                    engine.launch_blind_nm
                 } else {
                     cal::CLUTCH_CAPACITY_NM
                 };
-                torque.clamp(0.0, most) / cal::CLUTCH_CAPACITY_NM
+                torque.min(most).max(0.0) / cal::CLUTCH_CAPACITY_NM
             }
         }
     }
@@ -114,6 +122,8 @@ pub fn engagement(rpm: f32) -> f32 {
 mod tests {
     use super::*;
 
+    const ENGINE: EngineData = EngineData::CALIBRATED;
+
     fn armed() -> Launch {
         let mut launch = Launch::new();
         launch.step(true, 1.0, 0.0, 5);
@@ -132,8 +142,8 @@ mod tests {
     fn armed_opens_the_clutch_and_cuts_more_above_the_launch_speed() {
         let mut launch = armed();
         let mut engine = Engine::new();
-        (0..200).for_each(|_| engine.update(1.0));
-        assert_eq!(launch.clutch(6500.0, 0.0, 0.0, 0.0), 0.0);
+        (0..200).for_each(|_| engine.update(1.0, 0.0));
+        assert_eq!(launch.clutch(&ENGINE, 6500.0, 0.0, 0.0, 0.0), 0.0);
         let cut = |rpm| launch.limit(&engine, rpm).ignition_cut;
         assert!(cut(6600.0) > cut(6500.0) && cut(6500.0) > cut(6400.0));
         assert!(engine.torque(6500.0, cut(6500.0)).abs() < 1.0);
@@ -143,10 +153,16 @@ mod tests {
     fn slipping_passes_on_the_engine_torque_until_the_shafts_match() {
         let mut launch = armed();
         launch.step(false, 1.0, 0.0, 5);
-        assert_eq!(launch.clutch(6500.0, 480.0, 0.0, 0.0), 420.0 / 900.0);
-        assert_eq!(launch.clutch(6500.0, 480.0, 2.0, 700.0), 480.0 / 900.0);
-        assert!(launch.clutch(6700.0, 480.0, 2.0, 700.0) > 480.0 / 900.0);
-        assert_eq!(launch.clutch(6500.0, 480.0, 18.4, 6400.0), 1.0);
+        assert_eq!(
+            launch.clutch(&ENGINE, 6500.0, 480.0, 0.0, 0.0),
+            420.0 / 900.0
+        );
+        assert_eq!(
+            launch.clutch(&ENGINE, 6500.0, 480.0, 2.0, 700.0),
+            480.0 / 900.0
+        );
+        assert!(launch.clutch(&ENGINE, 6700.0, 480.0, 2.0, 700.0) > 480.0 / 900.0);
+        assert_eq!(launch.clutch(&ENGINE, 6500.0, 480.0, 18.4, 6400.0), 1.0);
         assert_eq!(launch.status(), 0);
     }
 
@@ -154,7 +170,7 @@ mod tests {
     fn without_traction_control_the_clutch_closes_in_60_ms() {
         let mut launch = armed();
         (0..=12).for_each(|_| launch.step(false, 1.0, 0.0, 0));
-        assert_eq!(launch.clutch(6000.0, 480.0, 2.0, 700.0), 1.0);
+        assert_eq!(launch.clutch(&ENGINE, 6000.0, 480.0, 2.0, 700.0), 1.0);
     }
 
     #[test]
@@ -162,15 +178,15 @@ mod tests {
         let mut launch = armed();
         launch.step(false, 0.0, 0.0, 5);
         assert_eq!(launch.limit(&Engine::new(), 6500.0), Limit::NO_TORQUE);
-        assert_eq!(launch.clutch(6500.0, 0.0, 0.0, 0.0), 0.0);
-        assert_eq!(launch.clutch(1400.0, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(launch.clutch(&ENGINE, 6500.0, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(launch.clutch(&ENGINE, 1400.0, 0.0, 0.0, 0.0), 0.0);
         assert_eq!(launch.limit(&Engine::new(), 1400.0), Limit::NONE);
     }
 
     #[test]
     fn the_clutch_opens_before_the_engine_stalls() {
         let mut launch = Launch::new();
-        let mut at = |rpm| launch.clutch(rpm, 0.0, 0.0, 0.0);
+        let mut at = |rpm| launch.clutch(&ENGINE, rpm, 0.0, 0.0, 0.0);
         assert_eq!((at(1500.0), at(1850.0), at(2200.0)), (0.0, 0.5, 1.0));
     }
 }

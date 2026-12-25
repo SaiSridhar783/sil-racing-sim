@@ -1,5 +1,6 @@
 //! Gear changes: one gear per paddle pull, matched to the road on the way down.
 use crate::cal;
+use crate::coding::EngineData;
 use crate::torque::Limit;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +43,15 @@ impl Gears {
     }
 
     /// Every medium task. `engaged` is the reported gear, `None` while the powertrain is silent.
-    pub fn step(&mut self, up: bool, down: bool, engaged: Option<u8>, speed: f32, rpm: f32) {
+    pub fn step(
+        &mut self,
+        up: bool,
+        down: bool,
+        engaged: Option<u8>,
+        speed: f32,
+        rpm: f32,
+        engine: &EngineData,
+    ) {
         let up_pull = up && !self.up_was_pulled;
         let down_pull = down && !self.down_was_pulled;
         self.up_was_pulled = up;
@@ -62,7 +71,9 @@ impl Gears {
                 self.target += 1;
                 self.phase = Phase::Up;
             }
-            Phase::Settled if down_pull && self.target > 1 => self.request_downshift(speed, rpm),
+            Phase::Settled if down_pull && self.target > 1 => {
+                self.request_downshift(speed, rpm, engine)
+            }
             Phase::Up | Phase::Down if engaged == self.target => self.phase = Phase::Settled,
             Phase::FillingForBlip { ms } if ms + cal::MEDIUM_MS >= cal::BLIP_FILL_MS => {
                 self.target -= 1;
@@ -77,12 +88,12 @@ impl Gears {
         }
     }
 
-    fn request_downshift(&mut self, speed: f32, rpm: f32) {
+    fn request_downshift(&mut self, speed: f32, rpm: f32, engine: &EngineData) {
         let lower = self.target - 1;
-        let by_road = cal::matching_rpm(speed, lower);
+        let by_road = engine.matching_rpm(speed, lower);
         // Under braking this reads low, but it is all there is when the wheel speeds are gone.
-        let by_engine = rpm * cal::overall_ratio(lower) / cal::overall_ratio(self.target);
-        if by_road.max(by_engine) > cal::DOWNSHIFT_MAX_RPM {
+        let by_engine = rpm * engine.overall_ratio(lower) / engine.overall_ratio(self.target);
+        if by_road.max(by_engine) > engine.rev_limit - cal::DOWNSHIFT_MARGIN_RPM {
             self.refused_ms = cal::REFUSED_CODE_MS;
         } else {
             self.phase = Phase::FillingForBlip { ms: 0 };
@@ -106,11 +117,11 @@ impl Gears {
         }
     }
 
-    pub fn limit(&self, speed: f32, rpm: f32) -> Limit {
+    pub fn limit(&self, speed: f32, rpm: f32, engine: &EngineData) -> Limit {
         let cut = match self.phase {
             Phase::Settled => false,
             Phase::Up | Phase::FillingForBlip { .. } => true,
-            Phase::Down => rpm > cal::matching_rpm(speed, self.target),
+            Phase::Down => rpm > engine.matching_rpm(speed, self.target),
         };
         if cut { Limit::cut(1.0) } else { Limit::NONE }
     }
@@ -120,27 +131,29 @@ impl Gears {
 mod tests {
     use super::*;
 
+    const ENGINE: EngineData = EngineData::CALIBRATED;
+
     /// A gearbox in `gear` whose paddles have been seen released.
     fn gears_in(gear: u8) -> Gears {
         let mut gears = Gears::new();
-        gears.step(false, false, Some(gear), 0.0, 0.0);
+        gears.step(false, false, Some(gear), 0.0, 0.0, &ENGINE);
         gears
     }
 
     fn pull_down(gears: &mut Gears, gear: u8, speed: f32) {
-        let rpm = cal::matching_rpm(speed, gear);
-        gears.step(false, true, Some(gear), speed, rpm);
+        let rpm = ENGINE.matching_rpm(speed, gear);
+        gears.step(false, true, Some(gear), speed, rpm, &ENGINE);
     }
 
     #[test]
     fn commands_nothing_until_the_gearbox_reports_a_gear() {
         let mut gears = Gears::new();
         assert_eq!(gears.target(), None);
-        gears.step(true, false, None, 60.0, 0.0);
-        gears.step(true, false, Some(0), 60.0, 7000.0);
+        gears.step(true, false, None, 60.0, 0.0, &ENGINE);
+        gears.step(true, false, Some(0), 60.0, 7000.0, &ENGINE);
         assert_eq!(gears.target(), None);
-        gears.step(true, false, Some(5), 60.0, 7000.0);
-        gears.step(true, false, Some(5), 60.0, 7000.0);
+        gears.step(true, false, Some(5), 60.0, 7000.0, &ENGINE);
+        gears.step(true, false, Some(5), 60.0, 7000.0, &ENGINE);
         assert_eq!(
             gears.target(),
             Some(5),
@@ -152,27 +165,27 @@ mod tests {
     fn one_gear_per_pull_with_the_ignition_cut() {
         let mut gears = gears_in(2);
         for _ in 0..100 {
-            gears.step(true, false, Some(2), 20.0, 5000.0);
+            gears.step(true, false, Some(2), 20.0, 5000.0, &ENGINE);
         }
         assert_eq!(gears.target(), Some(3));
-        assert_eq!(gears.limit(20.0, 5000.0), Limit::cut(1.0));
-        gears.step(true, false, Some(3), 20.0, 4000.0);
-        assert_eq!(gears.limit(20.0, 4000.0), Limit::NONE);
+        assert_eq!(gears.limit(20.0, 5000.0, &ENGINE), Limit::cut(1.0));
+        gears.step(true, false, Some(3), 20.0, 4000.0, &ENGINE);
+        assert_eq!(gears.limit(20.0, 4000.0, &ENGINE), Limit::NONE);
     }
 
     #[test]
     fn the_next_pull_counts_as_soon_as_a_gear_is_engaged() {
         let mut gears = gears_in(2);
-        gears.step(true, false, Some(2), 20.0, 5000.0);
-        gears.step(false, false, Some(3), 20.0, 4000.0);
-        gears.step(true, false, Some(3), 20.0, 4000.0);
+        gears.step(true, false, Some(2), 20.0, 5000.0, &ENGINE);
+        gears.step(false, false, Some(3), 20.0, 4000.0, &ENGINE);
+        gears.step(true, false, Some(3), 20.0, 4000.0, &ENGINE);
         assert_eq!(gears.target(), Some(4));
     }
 
     #[test]
     fn never_past_the_first_or_the_last_gear() {
         let mut gears = gears_in(6);
-        gears.step(true, false, Some(6), 40.0, 5000.0);
+        gears.step(true, false, Some(6), 40.0, 5000.0, &ENGINE);
         assert_eq!((gears.target(), gears.is_shifting()), (Some(6), false));
         let mut gears = gears_in(1);
         pull_down(&mut gears, 1, 5.0);
@@ -184,15 +197,18 @@ mod tests {
         let mut gears = gears_in(3);
         pull_down(&mut gears, 3, 30.0);
         assert_eq!((gears.target(), gears.demand(0.0)), (Some(3), 1.0));
-        assert_eq!(gears.limit(30.0, 5000.0), Limit::cut(1.0));
+        assert_eq!(gears.limit(30.0, 5000.0, &ENGINE), Limit::cut(1.0));
         for _ in 0..10 {
-            gears.step(false, false, Some(3), 30.0, 5000.0);
+            gears.step(false, false, Some(3), 30.0, 5000.0, &ENGINE);
         }
         assert_eq!((gears.target(), gears.demand(0.0)), (Some(2), 1.0));
-        let matching = cal::matching_rpm(30.0, 2);
-        assert_eq!(gears.limit(30.0, matching - 100.0), Limit::NONE);
-        assert_eq!(gears.limit(30.0, matching + 100.0), Limit::cut(1.0));
-        gears.step(false, false, Some(2), 30.0, matching);
+        let matching = ENGINE.matching_rpm(30.0, 2);
+        assert_eq!(gears.limit(30.0, matching - 100.0, &ENGINE), Limit::NONE);
+        assert_eq!(
+            gears.limit(30.0, matching + 100.0, &ENGINE),
+            Limit::cut(1.0)
+        );
+        gears.step(false, false, Some(2), 30.0, matching, &ENGINE);
         assert_eq!(gears.demand(0.0), 0.0);
     }
 
@@ -211,7 +227,7 @@ mod tests {
     #[test]
     fn a_locked_axle_cannot_hide_the_road_speed() {
         let mut gears = gears_in(5);
-        gears.step(false, true, Some(5), 68.0, 2000.0);
+        gears.step(false, true, Some(5), 68.0, 2000.0, &ENGINE);
         assert!(gears.refused());
     }
 
@@ -219,16 +235,16 @@ mod tests {
     fn the_refusal_is_reported_for_half_a_second() {
         let mut gears = gears_in(5);
         pull_down(&mut gears, 5, 68.0);
-        (0..99).for_each(|_| gears.step(false, false, Some(5), 68.0, 8800.0));
+        (0..99).for_each(|_| gears.step(false, false, Some(5), 68.0, 8800.0, &ENGINE));
         assert!(gears.refused());
-        gears.step(false, false, Some(5), 68.0, 8800.0);
+        gears.step(false, false, Some(5), 68.0, 8800.0, &ENGINE);
         assert!(!gears.refused());
     }
 
     #[test]
     fn no_gear_changes_while_the_powertrain_is_silent() {
         let mut gears = gears_in(3);
-        gears.step(true, false, None, 30.0, 5000.0);
+        gears.step(true, false, None, 30.0, 5000.0, &ENGINE);
         assert_eq!((gears.target(), gears.is_shifting()), (Some(3), false));
     }
 }

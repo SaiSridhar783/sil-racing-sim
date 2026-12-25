@@ -1,5 +1,6 @@
 //! Engine torque: a model of what the engine makes, and the one place where torque requests are arbitrated.
 use crate::cal;
+use crate::coding::EngineData;
 
 /// An upper limit on engine torque through the slow path, the plate, and the fast one, ignition.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,12 +29,13 @@ impl Limit {
 
 /// The lowest limit wins. `demand` is the plate opening the driver, or a blip, asks for.
 pub fn arbitrate(demand: f32, limits: [Limit; 4], engine: &Engine, rpm: f32) -> Limit {
-    let lowest = limits
-        .into_iter()
-        .fold(Limit::cut(rev_limiter(rpm)), |a, b| Limit {
+    let lowest = limits.into_iter().fold(
+        Limit::cut(rev_limiter(rpm, engine.data.rev_limit)),
+        |a, b| Limit {
             plate: a.plate.min(b.plate),
             ignition_cut: a.ignition_cut.max(b.ignition_cut),
-        });
+        },
+    );
     let plate = demand.min(lowest.plate).clamp(0.0, 1.0);
     Limit {
         plate,
@@ -44,34 +46,42 @@ pub fn arbitrate(demand: f32, limits: [Limit; 4], engine: &Engine, rpm: f32) -> 
     }
 }
 
-fn rev_limiter(rpm: f32) -> f32 {
-    let over = rpm - cal::REV_LIMIT_START_RPM;
-    (over / (cal::REV_LIMIT_FULL_RPM - cal::REV_LIMIT_START_RPM)).clamp(0.0, 1.0)
+fn rev_limiter(rpm: f32, limit: f32) -> f32 {
+    let over = rpm - (limit - cal::REV_LIMIT_RANGE);
+    (over / cal::REV_LIMIT_RANGE).clamp(0.0, 1.0)
 }
 
 pub struct Engine {
     /// Cylinder charge as a share of full load; trails the plate by the intake lag.
     flow: f32,
+    /// Bar above the atmosphere.
+    boost: f32,
+    pub data: EngineData,
 }
 
 impl Engine {
     pub const fn new() -> Self {
-        Self { flow: 0.0 }
+        Self {
+            flow: 0.0,
+            boost: 0.0,
+            data: EngineData::CALIBRATED,
+        }
     }
 
     /// Every fast task.
-    pub fn update(&mut self, plate: f32) {
+    pub fn update(&mut self, plate: f32, boost: f32) {
+        self.boost = boost;
         self.flow += (plate - self.flow) * cal::FAST_S / cal::INTAKE_LAG_S;
     }
 
     /// Net torque with this ignition cut, N m.
     pub fn torque(&self, rpm: f32, ignition_cut: f32) -> f32 {
-        self.flow * (1.0 - ignition_cut) * firing_torque(rpm) - cal::engine_friction(rpm)
+        self.flow * (1.0 - ignition_cut) * self.firing_torque(rpm) - cal::engine_friction(rpm)
     }
 
     /// Ignition cut that leaves this net torque; 0 if the engine cannot make as much.
     pub fn cut_for(&self, torque: f32, rpm: f32) -> f32 {
-        let available = (self.flow * firing_torque(rpm)).max(1.0);
+        let available = (self.flow * self.firing_torque(rpm)).max(1.0);
         (1.0 - (torque + cal::engine_friction(rpm)) / available).clamp(0.0, 1.0)
     }
 
@@ -84,20 +94,11 @@ impl Engine {
             0.0
         }
     }
-}
 
-/// Torque on the pistons at full load, before friction.
-fn firing_torque(rpm: f32) -> f32 {
-    full_load_torque(rpm) + cal::engine_friction(rpm)
-}
-
-fn full_load_torque(rpm: f32) -> f32 {
-    for (low, high) in cal::TORQUE_MAP.iter().zip(&cal::TORQUE_MAP[1..]) {
-        if rpm < high.0 {
-            return low.1 + (high.1 - low.1) * (rpm - low.0) / (high.0 - low.0);
-        }
+    /// Torque on the pistons with the plate open, before friction. The cylinders fill in proportion to the pressure outside.
+    fn firing_torque(&self, rpm: f32) -> f32 {
+        (self.data.full_load_torque(rpm) + cal::engine_friction(rpm)) * (1.0 + self.boost)
     }
-    0.0
 }
 
 #[cfg(test)]
@@ -105,7 +106,10 @@ mod tests {
     use super::*;
 
     fn running_at(flow: f32) -> Engine {
-        Engine { flow }
+        Engine {
+            flow,
+            ..Engine::new()
+        }
     }
 
     fn decide(demand: f32, limit: Limit, rpm: f32) -> Limit {
@@ -169,5 +173,25 @@ mod tests {
         let cut = engine.cut_for(150.0, 7000.0);
         assert!((engine.torque(7000.0, cut) - 150.0).abs() < 0.1);
         assert_eq!(engine.cut_for(1000.0, 7000.0), 0.0);
+    }
+
+    #[test]
+    fn boost_adds_torque_in_proportion_to_the_pressure() {
+        let mut boosted = running_at(1.0);
+        boosted.boost = 1.0;
+        let friction = cal::engine_friction(5000.0);
+        let on_the_pistons = |engine: &Engine| engine.torque(5000.0, 0.0) + friction;
+        let share = on_the_pistons(&boosted) / on_the_pistons(&running_at(1.0));
+        assert!((share - 2.0).abs() < 1e-5);
+        let cut = boosted.cut_for(150.0, 5000.0);
+        assert!((boosted.torque(5000.0, cut) - 150.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn the_rev_limiter_moves_with_the_coded_limit() {
+        let mut engine = running_at(1.0);
+        engine.data.rev_limit = 7200.0;
+        let cut = |rpm| arbitrate(1.0, [Limit::NONE; 4], &engine, rpm).ignition_cut;
+        assert_eq!((cut(7000.0), cut(7100.0), cut(7200.0)), (0.0, 0.5, 1.0));
     }
 }

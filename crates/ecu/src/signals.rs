@@ -1,5 +1,6 @@
 //! What the control functions work with: the last value of every message, or a substitute while it is lost.
 use crate::cal;
+use crate::coding::EngineData;
 use crate::comms::Receivers;
 use crate::wheels::{Turn, Wheels};
 use bus::Driver;
@@ -16,6 +17,8 @@ pub struct Signals {
     pub rpm: f32,
     /// Throttle plate position; the last command while it is not measured.
     pub plate: f32,
+    /// Last measured boost, bar.
+    pub boost: f32,
 }
 
 /// The firmware's own estimates from the last cycle, from which missing signals are replaced.
@@ -28,7 +31,7 @@ pub struct Estimates {
 }
 
 impl Signals {
-    pub fn gather(rx: &Receivers, wheels: &Wheels, last: &Estimates) -> Self {
+    pub fn gather(rx: &Receivers, wheels: &Wheels, last: &Estimates, engine: &EngineData) -> Self {
         let imu = rx.imu.get();
         let before = rx.driver.last();
         let mut driver = rx.driver.get().copied().unwrap_or(Driver {
@@ -56,8 +59,9 @@ impl Signals {
             },
             ay: imu.map_or(last.speed * yaw_rate, |imu| imu.ay),
             turn: Turn::new(yaw_rate, driver.steer),
-            rpm: powertrain.map_or_else(|| shaft_rpm(wheels, last), |p| p.rpm),
+            rpm: powertrain.map_or_else(|| shaft_rpm(wheels, last, engine), |p| p.rpm),
             plate: powertrain.map_or(last.throttle, |p| p.plate),
+            boost: rx.powertrain.last().boost,
         }
     }
 }
@@ -68,7 +72,7 @@ fn steer_from_yaw(yaw_rate: f32, speed: f32) -> f32 {
 }
 
 /// Engine speed if the clutch is closed.
-fn shaft_rpm(wheels: &Wheels, last: &Estimates) -> f32 {
+fn shaft_rpm(wheels: &Wheels, last: &Estimates, engine: &EngineData) -> f32 {
     let rear = wheels.fastest_rear().map_or(last.speed, |(speed, _)| speed);
-    cal::matching_rpm(rear, last.gear)
+    engine.matching_rpm(rear, last.gear)
 }

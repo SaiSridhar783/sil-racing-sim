@@ -15,12 +15,13 @@ import { ProveSheet } from "./prove-sheet.ts";
 import { Session, type CarIndex, type Dial } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { Stage, type Camera } from "./stage.ts";
+import { TeardownSheet } from "./teardown/sheet.ts";
 import { capitalised, carName, Tower } from "./tower.ts";
 import { anyWheelLocked, isOffRoad } from "./words.ts";
 
-type Tab = "watch" | "drive" | "break" | "prove";
-const TABS: readonly Tab[] = ["watch", "drive", "break", "prove"];
-const TITLES: Record<Tab, string> = { watch: "", drive: "Drive", break: "Break car B", prove: "Prove the firmware" };
+type Tab = "watch" | "drive" | "break" | "prove" | "teardown";
+const TABS: readonly Tab[] = ["watch", "drive", "break", "prove", "teardown"];
+const TITLES: Record<Tab, string> = { watch: "", drive: "Drive", break: "Break car B", prove: "Prove the firmware", teardown: "Teardown" };
 
 const CAMERAS: readonly Camera[] = ["tv", "chase", "roof", "wheel"];
 const CAMERA_WORDS: Record<Camera, string> = {
@@ -52,9 +53,12 @@ const sheets = {
   drive: new DriveSheet(session),
   break: new BreakSheet(() => session.cars[1].sim),
   prove: new ProveSheet(rig, builds, watchScenario),
+  teardown: new TeardownSheet(stage.renderer, find("teardown"), find("bench"), raceEngine),
 };
 
 let tab: Tab = "watch";
+/** The tab from which the visitor opened the teardown. */
+let interrupted: Tab = "watch";
 let opening: Opening | null = new Opening();
 let lockedAt: number | null = null;
 let slow = false;
@@ -95,8 +99,17 @@ async function open(car: CarIndex, file: File): Promise<void> {
   }
 }
 
+/** Puts an engine from the teardown into car A and lines up for a new race. */
+function raceEngine(engine: string): void {
+  select("watch");
+  if (session.scene !== "race") session.enter("race");
+  session.fitEngine(0, engine);
+  say(`${capitalised(carName(0))} now has the ${session.engineOf(0).name}.`);
+}
+
 /** The cars stand somewhere else: tell everyone who remembers where they were. */
 session.onJump = () => {
+  session.cars.forEach((_, i) => sound.fit(i as CarIndex, session.engineOf(i as CarIndex)));
   const wanted = JSON.stringify(session.venue);
   if (session.cars.length === 1) stage.followed = 0;
   labelCars();
@@ -135,6 +148,8 @@ function watchScenario(scenario: Scenario, build: Build): void {
 
 function select(next: Tab): void {
   endOpening();
+  if (next === "teardown") return enterTeardown();
+  if (tab === "teardown" && leaveTeardown(next)) return;
   tab = next;
   if (next !== "drive") {
     driving.release(session.cars[0].sim);
@@ -156,6 +171,31 @@ function select(next: Tab): void {
   showSheet(next !== "watch");
 }
 
+/** Meanwhile the race stands still, just as it is. */
+function enterTeardown(): void {
+  if (tab !== "teardown") {
+    interrupted = tab;
+    driving.release(session.cars[0].sim);
+    document.body.classList.add("teardown-open");
+    sheets.teardown.enter();
+    tab = "teardown";
+    updateSound(false);
+  }
+  showSheet(true);
+}
+
+/** Returns whether this is the tab the visitor came from, so that nothing has to be set up. */
+function leaveTeardown(next: Tab): boolean {
+  document.body.classList.remove("teardown-open");
+  sheets.teardown.leave();
+  if (next !== interrupted) return false;
+  tab = next;
+  // Whoever was driving takes the wheel again when ready.
+  waiting = session.scene === "drive";
+  showSheet(next !== "watch");
+  return true;
+}
+
 /** A driving key was touched while something else was going on. */
 function takeTheWheel(): void {
   select("drive");
@@ -165,10 +205,11 @@ function takeTheWheel(): void {
 
 function showSheet(open: boolean): void {
   document.body.classList.toggle("sheet-open", open);
-  driving.asleep = open && (tab === "break" || tab === "prove");
+  driving.asleep = tab === "teardown" || (open && (tab === "break" || tab === "prove"));
   find("sheet").hidden = !open;
   if (open && tab !== "watch") {
-    write(find("sheet-title"), TITLES[tab]);
+    if (tab === "teardown") find("sheet-title").replaceChildren(sheets.teardown.path);
+    else write(find("sheet-title"), TITLES[tab]);
     find("sheet-body").replaceChildren(sheets[tab].element);
     find("sheet-body").scrollTop = 0;
   }
@@ -250,7 +291,12 @@ const SHORTCUTS: Readonly<Record<string, () => void>> = {
 };
 
 window.addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (tab === "teardown") {
+    if (sheets.teardown.key(event)) event.preventDefault();
+    return;
+  }
+  if (event.repeat) return;
   const { target } = event;
   if (target instanceof Element && target.closest("input, select")) return;
   // Space presses the button that has the focus.
@@ -292,7 +338,7 @@ window.addEventListener("pointerdown", endOpening, { capture: true });
 document.addEventListener("visibilitychange", () => updateSound(true));
 
 function updateSound(trackside: boolean): void {
-  sound.muted = !soundOn || document.hidden || session.paused || waiting || building || session.finished;
+  sound.muted = !soundOn || document.hidden || tab === "teardown" || session.paused || waiting || building || session.finished;
   const { cars } = session;
   sound.update(cars.map(({ sim }) => sim), stage.followed, cars.map((_, i) => stage.hearing(i as CarIndex)), trackside);
 }
@@ -328,6 +374,11 @@ function frame(time: number): void {
   requestAnimationFrame(frame);
   const dt = Math.max(0, (time - lastFrame) / 1000);
   lastFrame = time;
+
+  if (tab === "teardown") {
+    sheets.teardown.frame(dt);
+    return;
+  }
 
   driving.apply(session.cars[0].sim, dt);
   if (driving.engaged) {
@@ -367,6 +418,7 @@ function refreshPanels(): void {
 
 new ResizeObserver(() => {
   stage.resize();
+  if (tab === "teardown") sheets.teardown.resize();
   const picture = find("picture").getBoundingClientRect();
   stage.covered = (picture.bottom - find("dash").getBoundingClientRect().top) / picture.height;
 }).observe(find("stage"));

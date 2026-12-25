@@ -7,7 +7,6 @@ import { headline } from "./words.ts";
 
 /** Shorter than this nobody can read a tag. */
 const TAG_SECONDS = 0.6;
-const RPM_FULL_SCALE = 9300;
 
 interface Tag {
   element: HTMLElement;
@@ -113,7 +112,7 @@ export class Dash {
     find("dash").className = followed === 0 ? "a" : "b";
     write(find("gear"), this.gear);
     write(find("speed"), (sim.get("speed") * 3.6).toFixed(0));
-    find("rpm").style.setProperty("--level", (Math.min(1, sim.get("rpm") / RPM_FULL_SCALE)).toFixed(3));
+    find("rpm").style.setProperty("--level", (Math.min(1, sim.get("rpm") / sim.get("redline"))).toFixed(3));
     find("brake").style.setProperty("--level", sim.get("brake").toFixed(2));
     find("throttle").style.setProperty("--level", sim.get("throttle").toFixed(2));
   }

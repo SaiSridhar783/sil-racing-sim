@@ -6,6 +6,7 @@ import { nearestCorner, type Corner } from "./circuit.ts";
 import { dialSliders } from "./dials.ts";
 import { find, make, write } from "./dom.ts";
 import type { CarIndex, Session } from "./session.ts";
+import { ENGINES } from "./teardown/engines.ts";
 import { isOffRoad } from "./words.ts";
 
 const CARS: readonly CarIndex[] = [0, 1];
@@ -62,6 +63,8 @@ export class Tower {
       write(row.place, racing ? String(car === first ? 1 : 2) : "AB"[car]);
       row.place.setAttribute("aria-pressed", String(car === followed));
       write(row.name, this.nameOf(car));
+      const engine = session.engineOf(car);
+      write(row.engine, engine === ENGINES[0] ? "" : engine.name);
       write(row.state, this.stateOf(car));
       write(row.gap, this.gapOf(car));
     }
@@ -91,8 +94,9 @@ export class Tower {
     place.setAttribute("aria-label", `Follow ${carName(car)}`);
     place.title = `Follow ${carName(car)}`;
     const name = make("b");
+    const engine = make("small");
     const state = make("small");
-    const change = make("button", { type: "button", className: "build", title: "Change firmware and dials" }, name, state);
+    const change = make("button", { type: "button", className: "build", title: "Change firmware and dials" }, name, engine, state);
     change.setAttribute("popovertarget", "garage");
     change.addEventListener("click", () => {
       this.chosen = car;
@@ -101,7 +105,7 @@ export class Tower {
     });
     const gap = make("span", { className: "gap" });
     const element = make("li", { className: car === 0 ? "a" : "b" }, place, change, gap);
-    return { element, place, name, state, gap };
+    return { element, place, name, engine, state, gap };
   }
 
   private nameOf(car: CarIndex): string {

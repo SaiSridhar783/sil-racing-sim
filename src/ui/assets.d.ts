@@ -3,7 +3,7 @@ declare module "*.wasm" {
   export default url;
 }
 
-declare module "*/bench-worker.js" {
+declare module "*-worker.js" {
   const source: string;
   export default source;
 }

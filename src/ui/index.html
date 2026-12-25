@@ -26,6 +26,7 @@
           <span id="throttle" title="Throttle pedal"></span>
         </div>
       </section>
+      <div id="teardown" tabindex="0" role="application" aria-label="The car in parts. Drag to turn it, scroll to come closer, click a part to choose it." hidden></div>
       <p id="loading">Building the circuit</p>
     </main>
     <div id="bar">
@@ -34,8 +35,9 @@
         <button type="button" id="tab-drive">Drive</button>
         <button type="button" id="tab-break">Break</button>
         <button type="button" id="tab-prove">Prove</button>
+        <button type="button" id="tab-teardown">Teardown</button>
       </nav>
-      <div class="panel" role="group" aria-label="Playback">
+      <div id="playback" class="panel" role="group" aria-label="Playback">
         <button type="button" id="pause" aria-label="Pause" title="Pause (space)">
           <svg viewBox="0 0 16 16"><path d="M3.5 2h3v12h-3zM9.5 2h3v12h-3z" /></svg>
         </button>
@@ -54,6 +56,7 @@
         </button>
         <button type="button" id="sound" title="Sound (M)">Sound on</button>
       </div>
+      <div id="bench" class="panel" role="group" aria-label="Taking apart" hidden></div>
     </div>
     <section id="telemetry" aria-label="Telemetry"></section>
     <aside id="sheet" aria-labelledby="sheet-title" hidden>

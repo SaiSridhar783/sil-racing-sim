@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import type { Scenario } from "../bench/scenario.ts";
 import { type Build, openBuild } from "../host/firmware.ts";
 import { Session } from "./session.ts";
+import { ENGINES } from "./teardown/engines.ts";
 
 const load = async (name: string) =>
   openBuild(name, await Bun.file(new URL(`../../builds/${name}.wasm`, import.meta.url)).arrayBuffer());
@@ -96,10 +97,52 @@ describe("rewind", () => {
   });
 });
 
+describe("engines", () => {
+  test("the rig has the same engines in the same order", async () => {
+    const session = await racing();
+    for (const { id, redline } of ENGINES) {
+      session.fitEngine(0, id);
+      expect(session.cars[0].sim.get("redline")).toBe(redline);
+    }
+  });
+
+  test("another engine sends both cars back to the grid and changes one of them", async () => {
+    const session = await racing();
+    run(session, 4);
+    const usual = state(session).cars;
+    session.fitEngine(1, "v6");
+    expect(session.cars.map(({ sim }) => sim.tick)).toEqual([0, 0]);
+    expect([session.engineOf(0).id, session.engineOf(1).id]).toEqual(["flat-6", "v6"]);
+    run(session, 4);
+    expect(state(session).cars[0]).toEqual(usual[0]);
+    expect(state(session).cars[1]).not.toEqual(usual[1]);
+    expect(session.cars[1].sim.get("ecu_dtc")).toBe(0);
+  });
+
+  test("stays in the car through a rewind, a restart, another scene and another firmware", async () => {
+    const session = await racing();
+    session.fitEngine(0, "i4");
+    const redline = () => session.cars[0].sim.get("redline");
+    run(session, 9);
+    const before = state(session);
+    run(session, 5);
+    session.rewind(5);
+    expect(state(session)).toEqual(before);
+    expect(redline()).toBe(6800);
+    session.enter("drive");
+    expect(redline()).toBe(6800);
+    await session.install(0, ecu);
+    expect(redline()).toBe(6800);
+    expect(session.engineOf(0).id).toBe("i4");
+  });
+});
+
 test("a replay gives the stopping distances and cannot be rewound", async () => {
   const { SCENARIOS } = await import("../bench/scenarios.ts");
   const session = await racing();
+  session.fitEngine(0, "v8");
   await session.watch(SCENARIOS.find(({ id }) => id === "ABS-1") as Scenario, ecu);
+  expect(session.engineOf(0).id).toBe("flat-6");
   expect(session.canRewind).toBe(false);
   run(session, 15);
   expect(session.finished).toBe(true);

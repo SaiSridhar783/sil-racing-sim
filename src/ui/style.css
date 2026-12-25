@@ -100,7 +100,7 @@ button svg { display: block; width: 16px; height: 16px; fill: currentColor; }
   #telemetry { grid-area: 2 / 1; }
   #sheet { grid-area: 1 / 2 / 3 / 3; width: var(--sheet); }
   body:not(.telemetry-open) #telemetry { display: none; }
-  #bar { align-self: end; justify-content: space-between; padding: var(--margin); pointer-events: none; }
+  #bar { align-self: end; align-items: end; justify-content: space-between; padding: var(--margin); pointer-events: none; }
   #bar > * { pointer-events: auto; }
 }
 
@@ -331,6 +331,84 @@ progress::-moz-progress-bar { background: var(--ink); }
 .builds b, .builds small { display: block; }
 .builds button[aria-pressed="true"] { border-color: var(--ink); }
 
+/* Teardown: the race and everything about it is out of sight. */
+.teardown-open :is(#tower, #map, #messages, #dash, #telemetry, #playback, .tag) { display: none; }
+#teardown { position: absolute; inset: 0; touch-action: none; user-select: none; cursor: grab; }
+#teardown:active { cursor: grabbing; }
+#teardown.pointing:not(:active) { cursor: pointer; }
+#teardown:focus-visible { outline-offset: -3px; }
+#teardown > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--ink); stroke-width: 1; }
+#teardown > svg [hidden] { display: none; }
+.part-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: min(260px, 70%);
+  padding: 5px 10px 6px;
+  background: var(--glass);
+  border-radius: 7px;
+  pointer-events: none;
+}
+.part-tag b, .part-tag small { display: block; }
+.part-tag.chosen { background: var(--ink); color: #0c0e12; }
+.part-tag.chosen small { color: #4a515c; }
+
+#bar > #bench { flex-direction: column; flex: 0 1 470px; min-width: 0; margin-left: 12px; align-self: flex-end; }
+.bench-row { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.bench-row > span { padding-left: 10px; color: var(--quiet); }
+#play { display: flex; gap: 7px; align-items: center; min-width: 8.6em; }
+.bench-row output { min-width: 86px; padding-right: 8px; text-align: right; font-weight: 650; white-space: nowrap; }
+.bench-row input { flex: 1; min-width: 40px; margin: 0 8px; accent-color: var(--ink); }
+
+.path { display: flex; flex-wrap: wrap; gap: 2px 7px; align-items: baseline; }
+.path button { padding: 0; background: none; border: 0; border-radius: 3px; color: var(--quiet); font-weight: 500; }
+.path button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.path i { color: var(--edge); font-style: normal; }
+
+#sheet-body > .teardown-sheet { gap: 18px; }
+.teardown-sheet .card { position: sticky; top: 0; z-index: 1; padding: 2px 0 12px; background: var(--surface); border-bottom: 1px solid var(--edge); }
+.card h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: calc(var(--text) + 4px); line-height: 1.2; }
+.card h3 small { white-space: nowrap; font-weight: 500; }
+.engines { display: grid; }
+.engines > summary { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; cursor: pointer; border-radius: 4px; }
+.engines > summary::-webkit-details-marker { display: none; }
+.engines > summary span { color: var(--quiet); }
+.engines[open] > summary span { display: none; }
+.engines > div { display: grid; gap: 2px; margin-top: 6px; }
+.engines > .main { margin-top: 10px; }
+.engines > div button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 5px 9px; text-align: left; background: none; border-color: transparent; }
+.engines > div button:hover { background: var(--raised); }
+.engines > div button[aria-pressed="true"] { background: var(--raised); border-color: var(--quiet); }
+.engines > div small { grid-column: 1 / 3; }
+
+.firing { display: flex; flex-wrap: wrap; gap: 4px; }
+.firing span {
+  flex: 1 1 24px;
+  padding: 5px 0;
+  border-radius: 5px;
+  text-align: center;
+  font-weight: 700;
+  background: color-mix(in srgb, #c2560c calc(100% * var(--glow, 0)), var(--raised));
+}
+
+.making { min-height: 1.35em; }
+.making:empty { display: none; }
+.teardown-sheet input[type="search"] { font: inherit; color: inherit; width: 100%; padding: 7px 10px; background: var(--raised); border: 1px solid var(--edge); border-radius: 7px; }
+.teardown-sheet input[type="search"]::placeholder { color: var(--quiet); }
+.parts { display: grid; gap: 10px; }
+.chapter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; border-top: 1px solid var(--edge); padding-top: 8px; }
+.chapter > button { padding: 3px 9px; }
+.chapter:has(details[open]) details { grid-column: 1 / 3; grid-row: 1; }
+.chapter:has(details[open]) > button { grid-area: 1 / 2; }
+.chapter summary { cursor: pointer; padding: 3px 0; border-radius: 4px; }
+.chapter summary::-webkit-details-marker { display: none; }
+.chapter summary small { margin-left: 8px; }
+.group { display: grid; padding-top: 6px; }
+.group button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 8px; margin: 0 -8px; text-align: left; background: none; border-color: transparent; border-radius: 5px; }
+.group button:hover, .group button:focus-visible { background: var(--raised); }
+.group button[aria-pressed="true"] { background: var(--ink); color: #0c0e12; font-weight: 650; }
+.group button[aria-pressed="true"] small { color: #4a515c; }
+
 /* Side panel: the picture stays put, everything else scrolls under it. */
 @media (max-width: 899px) {
   #picture { position: sticky; top: 0; z-index: 2; height: max(260px, min(56.25vw, 58vh)); }
@@ -341,6 +419,21 @@ progress::-moz-progress-bar { background: var(--ink); }
   #messages { width: calc(100cqw - 2 * var(--margin)); inset: 0 auto calc(var(--dash-height) + 2 * var(--margin)) 50%; justify-content: flex-end; }
   .opening #messages { bottom: var(--margin); }
   #lamps { order: -1; margin: var(--margin) 0 auto; }
+}
+/* The slider needs the room more than the word next to it, which screen readers still find. */
+@media (min-width: 900px) and (max-width: 1250px) {
+  #play { min-width: 0; }
+  #play span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* Next to the tabs there is no room for where to cut. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .teardown-open #bar { flex-wrap: wrap; gap: 8px; }
+  #bar > #bench { flex: 1 1 100%; order: -1; margin-left: 0; }
+}
+@media (max-width: 899px) {
+  #bar > #bench { flex: 1 1 100%; margin-left: 0; }
+  #play { min-width: 0; }
+  .teardown-sheet .card { position: static; }
 }
 @media (max-width: 599px) {
   #picture { height: min(320px, 50dvh); }

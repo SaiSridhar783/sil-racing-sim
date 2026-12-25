@@ -174,8 +174,10 @@ class Trace {
     const [bytes, age] = [make("td", { className: "bytes" }), make("td", { className: "age" })];
     const words = MESSAGE_WORDS[name as MessageName];
     const label = make("th", { scope: "row" }, words, make("small", {}, `${id.toString(16).toUpperCase().padStart(3, "0")} ${name}`));
-    this.element.append(make("tr", {}, label, bytes, age));
-    return { id, bytes, age, frame: null as BusFrame | null };
+    // Only an engine the firmware was not calibrated for sends its coding.
+    const element = make("tr", { hidden: true }, label, bytes, age);
+    this.element.append(element);
+    return { element, id, bytes, age, frame: null as BusFrame | null };
   });
 
   listen(trace: readonly BusFrame[]): void {
@@ -183,7 +185,8 @@ class Trace {
   }
 
   refresh(tick: number): void {
-    for (const { bytes, age, frame } of this.rows) {
+    for (const { element, bytes, age, frame } of this.rows) {
+      element.hidden = frame === null;
       const waiting = frame ? tick - frame.tick : 0;
       write(bytes, frame ? hex(frame.lo) + " " + hex(frame.hi) : "");
       write(age, !frame || waiting < 0 ? "" : frame.lost ? "lost" : waiting > 100 ? "silent" : "");

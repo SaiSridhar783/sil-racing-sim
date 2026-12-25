@@ -73,7 +73,7 @@ export const sensorFault = (wheel: Wheel, from: number, kind: "dead" | "frozen" 
   if (ms === from) sim.set(`fault_wss_${wheel}`, ["healthy", "dead", "frozen", "erratic"].indexOf(kind));
 };
 
-type Vitals = "rpm" | "ecu_dtc" | "ecu_alive";
+type Vitals = "rpm" | "redline" | "ecu_dtc" | "ecu_alive";
 
 interface Definition<C extends Channel> extends Omit<Scenario<C>, "runs" | "judge"> {
   runs: readonly Drive[];
@@ -86,7 +86,7 @@ export function requirement<C extends Channel>(definition: Definition<C>): Scena
   return scenario({
     ...definition,
     runs: runs.map(toRun),
-    record: [...new Set<C | Vitals>([...record, "rpm", "ecu_dtc", "ecu_alive"])],
+    record: [...new Set<C | Vitals>([...record, "rpm", "redline", "ecu_dtc", "ecu_alive"])],
     judge: (logs) => [
       ...judge(logs),
       ...endsInTime(runs, logs),
@@ -127,7 +127,8 @@ function staysHealthy(logs: readonly Log<Vitals>[]): Check[] {
     atMost("longest silence of the ECU with nothing broken",
       Math.max(...logs.map((log) => longest(0, log.ticks, (tick) => log.ecu_alive[tick] !== 1))), 0, "ms",
       "Valves and throttle fall back to their safe state when they stop hearing from the ECU."),
-    atMost("highest engine speed with nothing broken", Math.max(...logs.map((log) => highest(log.rpm))), 9300, "rpm",
-      "The limiter closes at 9000. Wheels spinning freely add 30 rpm per ms, and the loop needs 10 ms to react."),
+    atMost("engine speed beyond the redline with nothing broken",
+      Math.max(...logs.map((log) => highest(log.rpm.map((rpm, tick) => rpm - log.redline[tick])))), 0, "rpm",
+      "The limiter closes 300 below it, at 9000 of 9300 for the flat-six. Wheels spinning freely add 30 rpm per ms, and the loop needs 10 ms to react."),
   ];
 }

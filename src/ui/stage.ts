@@ -37,7 +37,8 @@ export class Stage {
   /** While set, replaces the chosen camera. */
   shot: Shot | null = null;
 
-  private readonly renderer: WebGLRenderer;
+  /** The teardown view borrows it while the race stands still. */
+  readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly sun = new DirectionalLight(SUNLIGHT, 3.6);
   private readonly cars: readonly [CarModel, CarModel];

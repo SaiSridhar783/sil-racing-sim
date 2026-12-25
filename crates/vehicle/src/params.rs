@@ -1,6 +1,7 @@
 //! The numbers that make this car this car, and the geometry that follows from them.
 
 use crate::GRAVITY;
+use crate::engine::{ENGINES, Engine};
 use crate::vector::Vector;
 
 /// Representative of the GT3 class, not measurements of one car.
@@ -58,12 +59,11 @@ pub struct CarParams {
     /// Steering stop, rad at the road wheels.
     pub full_lock: f64,
 
-    pub engine_inertia: f64,
+    pub engine: &'static Engine,
     /// Engine friction at standstill, N m, and its rise per rev/min.
     pub engine_friction: [f64; 2],
     pub clutch_capacity: f64,
     pub gear_ratios: [f64; 6],
-    pub final_drive: f64,
     /// Share of the power that survives gearbox and final drive.
     pub efficiency: f64,
 }
@@ -103,17 +103,24 @@ impl Default for CarParams {
             brake_lag: [0.012, 0.008],
             full_lock: 0.42,
 
-            engine_inertia: 0.12,
+            engine: &ENGINES[0],
             engine_friction: [18.0, 0.0075],
             clutch_capacity: 900.0,
             gear_ratios: [3.20, 2.20, 1.70, 1.38, 1.16, 1.00],
-            final_drive: 4.05,
             efficiency: 0.92,
         }
     }
 }
 
 impl CarParams {
+    /// The same car with another of `ENGINES`. It weighs the same, because the rules of the class balance the cars.
+    pub fn with_engine(index: usize) -> Self {
+        Self {
+            engine: &ENGINES[index],
+            ..Self::default()
+        }
+    }
+
     /// Hub of a wheel at static ride height, from the centre of gravity, body axes.
     pub(crate) fn hub(&self, wheel: usize) -> Vector {
         let ahead = if wheel < 2 {

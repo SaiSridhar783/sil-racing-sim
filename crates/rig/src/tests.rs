@@ -6,10 +6,11 @@ use crate::grip;
 use crate::sensors::{Inputs, WheelSpeedSensor};
 use crate::tables::{Channels, Params};
 use bus::{
-    BrakeCmd, Driver, Frame, Imu, Message, Powertrain, TorqueCmd, WheelSpeeds, decode, encode,
+    BrakeCmd, Driver, EngineCoding, Frame, Imu, Message, Powertrain, TorqueCmd, WheelSpeeds,
+    decode, encode,
 };
 use ecu::Ecu;
-use vehicle::{Car, CarParams};
+use vehicle::{Car, CarParams, ENGINES};
 
 const DEFAULT: Params = Params::DEFAULT;
 /// The pad, from a standstill unless told otherwise.
@@ -196,6 +197,46 @@ fn sensor_faults_act_before_the_frame_is_packed() {
     let driver = sim.heard::<Driver>().unwrap();
     assert!(driver.pedal_a > 0.99 && driver.pedal_b < 0.5);
     assert!(f64::from(sim.heard::<Imu>().unwrap().ax) - sim.channels.ax > 1.7);
+}
+
+#[test]
+fn only_an_engine_the_firmware_does_not_know_sends_a_coding() {
+    for (index, engine) in ENGINES.iter().enumerate() {
+        let mut sim = Sim::new(Params {
+            engine: index as f64,
+            ..PAD
+        });
+        let codings: Vec<EngineCoding> = (0..1000)
+            .filter_map(|_| {
+                sim.step();
+                sim.heard()
+            })
+            .collect();
+        assert_eq!(codings.len(), if index == 0 { 0 } else { 10 });
+        for coding in codings {
+            let limit = engine.redline - 300.0;
+            assert_eq!(f64::from(coding.rev_limit), limit);
+            let final_drive = f64::from(coding.final_drive);
+            assert!((final_drive - engine.final_drive).abs() < 1e-3);
+        }
+    }
+}
+
+#[test]
+fn boost_is_measured_where_there_is_any() {
+    let full_throttle = |engine| {
+        let mut sim = Sim::new(Params {
+            engine,
+            start_speed: 30.0,
+            in_throttle: 1.0,
+            ..PAD
+        });
+        let truth = sim.run(1.501);
+        (truth.boost, sim.heard::<Powertrain>().unwrap().boost)
+    };
+    assert_eq!(full_throttle(0.0), (0.0, 0.0));
+    let (truth, measured) = full_throttle(1.0);
+    assert!(truth > 1.2 && (f64::from(measured) - truth).abs() < 0.02);
 }
 
 // ---- Actuators -----------------------------------------------------------------------------

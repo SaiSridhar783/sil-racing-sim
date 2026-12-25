@@ -1,6 +1,6 @@
 //! A GT3-class race car with fourteen degrees of freedom: a rigid body (6), four hubs moving along
-//! body z (4) and four spinning wheels (4), plus engine speed, carcass stretch, caliper pressures and
-//! temperatures.
+//! body z (4) and four spinning wheels (4), plus engine speed, boost, carcass stretch, caliper pressures
+//! and temperatures.
 //!
 //! SI units, radians, bar. World x east, y north, z up. Body x forward, y left, z up. Left turns are
 //! positive. Wheels are FL, FR, RL, RR = 0..3.
@@ -8,12 +8,14 @@
 
 mod body;
 mod driveline;
+mod engine;
 mod params;
 #[cfg(test)]
 mod tests;
 mod tyre;
 mod vector;
 
+pub use engine::{ENGINES, Engine};
 pub use params::CarParams;
 use vector::{Quaternion, Rotation, Vector, then, turn};
 
@@ -100,6 +102,8 @@ pub struct Car {
     pub engine_torque: f64,
     /// Throttle plate, 0..1.
     pub plate: f64,
+    /// Pressure in the intake above the atmosphere, bar. 0 without a turbocharger.
+    pub boost: f64,
     /// Engaged, 0 while shifting.
     pub gear: usize,
 
@@ -128,6 +132,7 @@ impl Car {
             engine_speed: 0.0,
             engine_torque: 0.0,
             plate: 0.0,
+            boost: 0.0,
             gear: 0,
             hub_velocity: [0.0; 4],
             stretch: [[0.0; 2]; 4],

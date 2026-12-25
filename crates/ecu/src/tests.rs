@@ -1,14 +1,15 @@
 //! The degradation table and power-up, tested from the outside: CAN frames in, CAN frames out.
 extern crate std;
 use super::*;
-use bus::{Dash, Driver, Imu, Powertrain, WheelSpeeds, decode, dtc};
+use bus::{Dash, Driver, EngineCoding, Imu, Powertrain, WheelSpeeds, decode, dtc};
+use coding::V8;
 use std::vec::Vec;
 
 /// A car on rails: the test sets its motion, slip and faults, and reads what the firmware sends.
 struct TestCar {
     ecu: Ecu,
     ms: u32,
-    counters: [u8; 5],
+    counters: [u8; 6],
     unplugged: Vec<u16>,
     speed: f32,
     acceleration: f32,
@@ -19,6 +20,7 @@ struct TestCar {
     driver: Driver,
     powertrain: Powertrain,
     plate_stuck: bool,
+    coding: Option<EngineCoding>,
     torque: Option<TorqueCmd>,
     brakes: BrakeCmd,
     status: Status,
@@ -29,7 +31,7 @@ impl TestCar {
         Self {
             ecu: Ecu::new(),
             ms: 0,
-            counters: [0; 5],
+            counters: [0; 6],
             unplugged: Vec::new(),
             speed,
             acceleration: 0.0,
@@ -37,11 +39,12 @@ impl TestCar {
             sensor: [None; 4],
             driver: Driver::default(),
             powertrain: Powertrain {
-                rpm: cal::matching_rpm(speed, gear),
+                rpm: EngineData::CALIBRATED.matching_rpm(speed, gear),
                 gear,
-                plate: 0.0,
+                ..Powertrain::default()
             },
             plate_stuck: false,
+            coding: None,
             torque: None,
             brakes: BrakeCmd::default(),
             status: Status::default(),
@@ -125,6 +128,9 @@ impl TestCar {
         self.send(2, &driver);
         self.send(3, &powertrain);
         self.send(4, &Dash { tc: 5, abs: 5 });
+        if let Some(coding) = self.coding {
+            self.send(5, &coding);
+        }
 
         let (torque, brakes, status) = (&mut self.torque, &mut self.brakes, &mut self.status);
         self.ecu.tick(&mut |frame| {
@@ -416,7 +422,7 @@ fn powertrain_frame_lost_caps_torque_and_holds_the_gear() {
         (0.5, 4, 1)
     );
     // The rear wheels now stand for engine speed: 9100 rpm.
-    car.speed = 9100.0 / cal::matching_rpm(1.0, 4);
+    car.speed = 9100.0 / EngineData::CALIBRATED.matching_rpm(1.0, 4);
     car.run(200);
     assert!(car.has_no_torque());
 }
@@ -441,6 +447,97 @@ fn dash_frame_lost_is_reported_and_nothing_else() {
     car.unplugged.push(Dash::ID);
     assert!(car.time_to_code(dtc::LOST_DASH) <= 600);
     assert_eq!((car.status.mode, car.torque().ign_cut), (0, 0.0));
+}
+
+// ---- Engine coding -------------------------------------------------------------------------
+
+/// Third gear at 36 m/s: 6686 rpm for the calibrated engine and 5349 for the V8.
+fn with_v8_on_board(coding: Option<EngineCoding>) -> TestCar {
+    let mut car = TestCar::new(36.0, 3);
+    car.powertrain.rpm *= 3.24 / 4.05;
+    car.coding = coding;
+    car.pedals(1.0, 1.0);
+    car
+}
+
+#[test]
+fn a_coded_engine_is_cut_at_its_own_limit() {
+    let mut car = with_v8_on_board(Some(V8));
+    car.run(1000);
+    assert_eq!((car.status.dtc, car.torque().ign_cut), (0, 0.0));
+    car.powertrain.rpm = 7200.0;
+    car.run(20);
+    assert!(car.has_no_torque());
+}
+
+#[test]
+fn a_coded_engine_refuses_and_takes_downshifts_by_its_own_gearing() {
+    // Second gear means 7056 rpm at 36.7 m/s and 7151 at 37.2, on either side of 7100.
+    for (speed, gear) in [(36.7, 2), (37.2, 3)] {
+        let mut car = with_v8_on_board(Some(V8));
+        car.speed = speed;
+        car.powertrain.rpm *= speed / 36.0;
+        car.run(200);
+        car.driver.paddle_down = true;
+        car.run(200);
+        assert_eq!(car.torque().gear, gear);
+        assert_eq!(car.status.dtc & dtc::DOWNSHIFT_REFUSED != 0, gear == 3);
+    }
+}
+
+/// One coding, then silence; and later one of another engine.
+#[test]
+fn a_coding_lasts_until_the_power_goes() {
+    let mut car = with_v8_on_board(Some(V8));
+    car.run(50);
+    car.unplugged.push(EngineCoding::ID);
+    car.run(3000);
+    car.unplugged.clear();
+    car.coding = Some(EngineCoding {
+        rev_limit: 9000.0,
+        ..V8
+    });
+    car.run(3000);
+    assert_eq!((car.status.dtc, car.torque().ign_cut), (0, 0.0));
+    car.powertrain.rpm = 7200.0;
+    car.run(20);
+    assert!(car.has_no_torque());
+}
+
+#[test]
+fn an_unknown_engine_is_noticed_and_kept_at_low_speed() {
+    let mut car = with_v8_on_board(None);
+    assert!(car.time_to_code(dtc::WRONG_ENGINE) <= 300);
+    assert_eq!((car.status.mode, car.torque().ign_cut), (1, 0.0));
+    car.powertrain.rpm = 6500.0;
+    car.run(20);
+    assert!(car.has_no_torque());
+}
+
+#[test]
+fn a_coding_that_comes_late_makes_the_car_whole() {
+    let mut car = with_v8_on_board(None);
+    car.time_to_code(dtc::WRONG_ENGINE);
+    car.coding = Some(V8);
+    car.run(200);
+    car.powertrain.rpm = 6900.0;
+    car.run(20);
+    assert_eq!((car.status.dtc, car.torque().ign_cut), (0, 0.0));
+}
+
+#[test]
+fn an_impossible_coding_is_reported_and_not_used() {
+    let mut car = TestCar::at_full_throttle();
+    car.coding = Some(EngineCoding {
+        final_drive: 0.5,
+        ..V8
+    });
+    car.run(200);
+    assert_eq!((car.status.dtc, car.status.mode), (dtc::WRONG_ENGINE, 1));
+    assert_eq!(car.torque().ign_cut, 0.0);
+    car.powertrain.rpm = 8700.0;
+    car.run(20);
+    assert_eq!(car.torque().ign_cut, 0.0, "the calibration still holds");
 }
 
 // ---- Power-up ------------------------------------------------------------------------------

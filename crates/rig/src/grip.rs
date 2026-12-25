@@ -10,7 +10,7 @@ const AIR_DENSITY: f64 = 1.2;
 const MU_LONG: f64 = 1.55;
 const MU_LAT: f64 = 1.43;
 const LOAD_SENSITIVITY: f64 = 0.09;
-/// Fastest entry of the drive table, m/s. The car tops out at 78.
+/// Fastest entry of the drive table, m/s. The quickest engine takes the car to 80.
 const FASTEST: usize = 90;
 
 /// The car as the racing line sees it.

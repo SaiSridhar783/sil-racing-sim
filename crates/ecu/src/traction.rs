@@ -62,7 +62,7 @@ impl Traction {
         let gain = cal::DRIVELINE_EFFICIENCY * drive.ratio;
         let mut inertia = 2.0 * cal::REAR_WHEEL_INERTIA;
         if !drive.clutch_slips {
-            inertia += cal::ENGINE_INERTIA * drive.ratio * drive.ratio;
+            inertia += engine.data.inertia * drive.ratio * drive.ratio;
         }
         let spinning_up = inertia * (rate - motion.acceleration) / cal::REAR_RADIUS_M;
         self.road_nm += (gain * drive.clutch_nm - spinning_up - self.road_nm) * SHARE;
@@ -106,10 +106,10 @@ mod tests {
         let mut wheels = Wheels::new();
         let mut traction = Traction::new();
         for _ in 0..50 {
-            engine.update(1.0);
+            engine.update(1.0, 0.0);
             wheels.update(Some([20.0, 20.0, rear[0], rear[1]]));
             let drive = Drive {
-                ratio: cal::overall_ratio(2),
+                ratio: engine.data.overall_ratio(2),
                 clutch_nm: engine.torque(6000.0, traction.cut()),
                 clutch_slips: false,
             };

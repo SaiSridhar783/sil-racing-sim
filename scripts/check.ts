@@ -13,7 +13,7 @@ const results = await Promise.all([
   run("types", ["bunx", "tsc", "--noEmit"]),
   run("rust format", ["cargo", "fmt", "--check"]),
   run("rust lint", ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]),
-  run("rust lint, wasm", ["cargo", "clippy", "--target", "wasm32-unknown-unknown", "-p", "rig", "-p", "ecu-wasm", "--", "-D", "warnings"]),
+  run("rust lint, wasm", ["cargo", "clippy", "--target", "wasm32-unknown-unknown", "-p", "rig", "-p", "ecu-wasm", "-p", "sculpt", "--", "-D", "warnings"]),
   run("firmware for a Cortex-M4", ["cargo", "build", "--release", "--target", "thumbv7em-none-eabihf", "-p", "ecu"]),
   run("rust tests", ["cargo", "test", "--workspace"]),
   run("host tests", ["bun", "test"]),

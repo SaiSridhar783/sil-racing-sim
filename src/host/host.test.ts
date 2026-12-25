@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Bus, type BusFault } from "./bus.ts";
 import { openBuild, openFirmware } from "./firmware.ts";
-import { MESSAGE } from "./names.gen.ts";
+import { MESSAGE, TROUBLE } from "./names.gen.ts";
 import { Sim } from "./sim.ts";
 
 const bytes = (file: string) => Bun.file(new URL(`../../builds/${file}`, import.meta.url)).arrayBuffer();
@@ -116,6 +116,22 @@ describe("sim", () => {
     sim.step(200);
     expect(sim.get("ecu_alive")).toBe(0);
     expect(sim.bus.trace.some((f) => f.id === MESSAGE.TorqueCmd && f.lost)).toBe(true);
+  });
+
+  test("an engine the firmware does not know introduces itself, and is noticed if it cannot", async () => {
+    const introduced = (sim: Sim) => sim.bus.trace.some(({ id }) => id === MESSAGE.EngineCoding);
+    const start = { start_speed: 30, in_throttle: 1 };
+    const sim = await Sim.create({ rig, ecu, params: start });
+    sim.step(1);
+    expect(introduced(sim)).toBe(false);
+    sim.reset({ params: { ...start, engine: 2 } });
+    sim.step(1);
+    expect(introduced(sim)).toBe(true);
+    sim.step(1000);
+    expect(sim.get("ecu_dtc")).toBe(0);
+    sim.reset({ params: { ...start, engine: 2 }, faults: [{ kind: "drop", id: MESSAGE.EngineCoding, rate: 1 }] });
+    sim.step(1000);
+    expect(sim.get("ecu_dtc")).toBe(1 << TROUBLE.indexOf("WRONG_ENGINE"));
   });
 
   test("a crashing firmware is reported and the car carries on", async () => {
