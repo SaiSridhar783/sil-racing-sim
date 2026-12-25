@@ -323,6 +323,22 @@ between the centrelines of unrelated sections; `locate` inverts (s, n) within 1 
 differences; the line stays inside its corridor and beats the centreline's lap time; the speed profile never exceeds the limits it
 was built from.
 
+### Brands Hatch
+
+`Track::brands_hatch()` (`survey.rs`), chosen with `venue = 2`, is the Grand Prix layout from open data. `scripts/circuit.py` makes its table `brands_hatch.rs`: 391 knots, 9.99 m apart, with curvature (linear between
+knots) and control points of cubic B-splines for height, banking and both half-widths. The table is under the ODbL, whatever the licence of the code: `DATA-LICENCES.md`. It is written only if every check of the script holds.
+
+| | from | measured |
+|---|---|---|
+| course | OpenStreetMap, the smoothest curve within 0.75 m of every node | 3904.6 m (official 3916), tightest radius 31.3 m, nine corners |
+| height, banking | terrain model of the Environment Agency, 1 m | range 35.1 m; up 11.7 %; down 16.0 % out of Paddock Hill Bend, where the survey itself shows 17 % over 20 m |
+| widths | brightness of the same agency's laser survey, 1 m: asphalt 50, grass 400; the edge is half way | an edge on both sides of 99 % of the lap; median 9.7 m, 0.6 m more than in the TUMFTM database, which is only compared with |
+| gravel | the same: 100 to 300 on the outside of a bend | everywhere but Graham Hill Bend |
+| kerbs | assumed: along the inside of every bend, and 10 to 60 m after it on the outside | |
+
+Must hold: closure within 1 mm and 1e-9 rad; length within 0.5 % of 3916 m; radius 18 m or more; -18 to +12 % of gradient; 32 to 42 m of height; 64 m or more between unrelated sections; and everything that is tested on the
+first circuit apart from its design. The expected descent was 12 % until the survey showed the real one.
+
 ## 5. `ecu`: the firmware under test
 
 `no_std`, `forbid(unsafe_code)`, no heap, `f32`, bounded loops, no panicking paths, no dependencies outside this repository. It must also build for a Cortex-M4F. One public type:
@@ -585,6 +601,7 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 | CLU-1 Tells a slipping clutch from a strange engine | full throttle in third from 33 m/s, failure at 1 s. A flat-six, fault_clutch 0.55; B V6, 0.33 | CLUTCH_SLIPS within 500 ms; WRONG_ENGINE never; rpm <= redline - 250; A mean of the last second >= redline - 1500 | 0.1 s until the slip passes 5 %, 250 ms of patience, the report; an ECU that blames the engine holds it at 6500 and sends the mechanic to the wrong end of the car |
 | DIAL-1 A higher dial intervenes earlier | 200 km/h stops at ABS 2 and 10; full throttle from 10 m/s, wet, at TC 2 and 10 | mean slip at 2 exceeds that at 10 by >= 0.02 in both pairs | nothing else notices a reversed dial |
 | LAP-1 Flying lap, dry | circuit, start_s -300, start_speed 50 (a standing start would cross the line too slowly for a flying lap) | last_lap_valid 1; last_lap from 1.00 to 1.06 x ideal_lap | drv_push 0.96 costs 1.027 on a point-mass lap, plus 3 % for human lag and shifts; under 1.00 car and line disagree about grip; the laps are the only runs past 65.5 s, where a 16-bit ms timer wraps |
+| LAP-3 Flying lap, Brands Hatch | venue 2, start_s -120 (its road is straight only from 126 m before the line), start_speed 60 | as LAP-1 | as LAP-1; measured 1.046. Down 16 % and up 12 % within 200 m, while the reference speed freezes its gradient offset on the brakes: the first circuit has nothing like it |
 | LAP-2 Flying lap, wet | A as LAP-1, grip 0.6; B same at drv_push 0.8 for 130 s | A same, up to 1.07; A, B no trouble code | 1.036 on the same calculation; in B the rear right wheel repeats itself for 60 ms in turn 1 of the second lap, like a frozen sensor |
 | DET-1 Same run, same fingerprint, no memory | ABS-1 run A twice on one Sim, the second after reset() | same fingerprint | two fresh instances agree even when ecu_init forgets to clear its state |
 
@@ -627,6 +644,8 @@ The root of the sum of squares is 1.9 s, 2.3 % of 83.40 s. The tolerance is 2.5 
 2. Car, tyre, engine and grip do not change in the work that imports the circuit.
 3. A car parameter may change later only with a source of its own that is not a lap time.
 4. A miss is published in README and on the page. The tolerance does not move, and no tool stops because of it.
+
+**Result: a miss, by 0.15 s.** The planned lap is 81.17 s, 2.7 % faster than the real car (`reality.test.ts`). The driver model needs 84.9 s. Neither car, circuit nor tolerance was changed after this number was known.
 
 ## 9. Pit wall (`src/ui`)
 
@@ -677,6 +696,10 @@ out. Taking a part out is the answer.
 steering on the straight. `quantities.ts` lists them. `Trail` keeps 28 channels for each of the last 2048 m, engine torque as its mean over a metre. The charts show 1500 m for speed and gap, 600 m for the others
 and 250 m on the pad, where their scales follow the data.
 
+**Two circuits.** A button under the map, on narrow screens under the picture, moves the race to Brands Hatch and back (`Session.moveTo`, from the next start on). The page stands still for a moment while it builds the scenery, and says so; both are kept afterwards.
+Corners have their real names there, the gantry carries no real name, and the sources stand under the button. A recorded lap brings its circuit. A mystery fault always happens on the first one, so that a case is the same for
+everybody. At the end of a lap with the flat-six the page compares it with the real Porsche's 1:23.168, and *Prove* states the comparison above.
+
 **Sharing a lap.** The first lap after a start in Drive, inside the white lines and steered by a person all the way, is packed, unpacked and driven again in a worker; only then the Drive sheet offers it as a link
 (`#lap=...`, which never reaches a server) or a file. A lap that comes in, by link, file or drop, is checked in the same way before anybody can race it. Car B then repeats it as a silent outline
 (`Session.chase`, `Stage.ghost` = 1), with the firmware, engine and dials it was driven with; both cars can be rewound, and the ghost stays on its lap. Rewinds and slow motion are allowed and written on the lap.
@@ -688,7 +711,7 @@ reason, or it does not compile; `why-sheet.ts` is the panel. On the charts of br
 driver asked for. It works in replays and for the built-in broken firmwares, whose table shows how far belief and truth are apart. During an open mystery case it stays shut, because it would name the fault.
 
 **Modes.** *Watch*: two builds or two dial settings race. *Drive*: take over car A. *Break*: faults on car B; car A stays healthy as the reference. *Prove*: run
-the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, BRK-1, LAP-1, LAP-2; the rest show a result line). *Bring your
+the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, BRK-1, LAP-1 to 3; the rest show a result line). *Bring your
 own*: each build name in the timing tower is a button that opens a file picker and accepts a dropped `.wasm`.
 
 **Teardown.** *Teardown*, the last tab, shows the car in parts, down to screws, seals and bearing balls: 4,254 pieces of 765 kinds with the V8, about 2,027 of them
@@ -809,7 +832,7 @@ keeps what stands behind the `#`.
 
 ## 10. Simplifications
 
-All engines share one friction curve and one gearbox, and a turbo has no wastegate, surge or speed of its own beyond a lag. No tyre camber, wear or aligning torque. No wind, ride-height or yaw effects on aero. No anti-dive or roll-centre geometry. Continuous ignition cut rather than individual cylinders. Cars are ghosts to
+Brands Hatch is as wide as its asphalt shone in 2018; its kerbs, barriers, trees and buildings are invented. All engines share one friction curve and one gearbox, and a turbo has no wastegate, surge or speed of its own beyond a lag. No tyre camber, wear or aligning torque. No wind, ride-height or yaw effects on aero. No anti-dive or roll-centre geometry. Continuous ignition cut rather than individual cylinders. Cars are ghosts to
 each other. Bus timing has 1 ms resolution and no arbitration.
 
 In the teardown, engine figures are partly estimated, and no part is a copy of a real one. Gearbox, driveshafts, wiring and everything outside engine and exhaust are the same for all

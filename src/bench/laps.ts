@@ -7,15 +7,20 @@ import type { Log, Scenario } from "./scenario.ts";
 const brakingSlip = (log: Log<"speed" | "slip_fl">) => -mean(log.slip_fl, PEDAL + 300, slowerThan(log, 10, PEDAL));
 const drivingSlip = (log: Log<"slip_rl">) => mean(log.slip_rl, 700, 1900);
 
-const flyingLap = (id: string, weather: "dry" | "wet", grip: number, slowest: number, because: string, ...more: Drive[]): Scenario =>
+/** Where a flying lap starts, on a straight. */
+const BOUCLE = { venue: 0, start_s: -300, start_speed: 50 };
+/** Its road is straight only from 126 m before the line, where the plan is at 60.4 m/s. */
+const BRANDS_HATCH = { venue: 2, start_s: -120, start_speed: 60 };
+
+const flyingLap = (id: string, weather: "dry" | "wet", start: typeof BOUCLE, grip: number, slowest: number, because: string, ...more: Drive[]): Scenario =>
   requirement({
     id,
-    title: `Flying lap, ${weather}`,
-    requirement: `Laps the circuit in the ${weather} at the pace the driver aims for, inside the track limits`,
+    title: `Flying lap, ${start === BOUCLE ? weather : "Brands Hatch"}`,
+    requirement: `Laps ${start === BOUCLE ? "the circuit" : "Brands Hatch"} in the ${weather} at the pace the driver aims for, inside the track limits`,
     runs: [
       {
-        label: `Rolling start 300 m before the line and one lap, ${weather}`,
-        params: { venue: 0, start_s: -300, start_speed: 50, grip },
+        label: `Rolling start ${-start.start_s} m before the line and one lap, ${weather}`,
+        params: { ...start, grip },
         seconds: 180,
         until: (sim) => sim.get("last_lap") > 0,
       },
@@ -34,6 +39,8 @@ const flyingLap = (id: string, weather: "dry" | "wet", grip: number, slowest: nu
       ];
     },
   });
+
+const DRY_PACE = "The driver aims for 96 % of the possible speed, which costs 2.7 % of lap time, and is human: 3 % more for reactions and gear changes.";
 
 export const laps: readonly Scenario[] = [
   requirement({
@@ -56,15 +63,16 @@ export const laps: readonly Scenario[] = [
     },
   }),
 
-  flyingLap("LAP-1", "dry", 1, 1.06,
-    "The driver aims for 96 % of the possible speed, which costs 2.7 % of lap time, and is human: 3 % more for reactions and gear changes."),
-  flyingLap("LAP-2", "wet", WET, 1.07,
+  flyingLap("LAP-1", "dry", BOUCLE, 1, 1.06, DRY_PACE),
+  // Down 8 % and up 11 % within 200 m, which the reference speed of the firmware has to survive. The first circuit has nothing like it.
+  flyingLap("LAP-3", "dry", BRANDS_HATCH, 1, 1.06, DRY_PACE),
+  flyingLap("LAP-2", "wet", BOUCLE, WET, 1.07,
     "The driver aims for 96 % of the possible speed, which costs 3.6 % of lap time in the wet, and is human: 3 % more for reactions and gear changes.",
     // Judged for trouble codes only. Easing off the brakes into turn 1 of the second lap, the rear right wheel holds its
     // speed for 60 ms while the car slows down, and looks like a frozen sensor.
     {
       label: "At 80 % of the possible speed, one lap and turn 1 of the next",
-      params: { venue: 0, start_s: -300, start_speed: 50, grip: WET, drv_push: 0.8 },
+      params: { ...BOUCLE, grip: WET, drv_push: 0.8 },
       seconds: 130,
     }),
 

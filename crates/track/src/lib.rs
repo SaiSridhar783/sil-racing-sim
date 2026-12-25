@@ -2,9 +2,11 @@
 //!
 //! A place on it is (s, n): metres along the centreline from the start line, metres to the left of it.
 
+mod brands_hatch;
 mod circuit;
 mod line;
 mod speed;
+mod survey;
 #[cfg(test)]
 mod tests;
 

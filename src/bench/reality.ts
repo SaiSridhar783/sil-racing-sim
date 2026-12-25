@@ -25,5 +25,5 @@ export const REAL_LAP = 83.4;
 /** How far the plan may be off, as a share of `REAL_LAP`: 81.3 to 85.5 s. Derived in docs/SPEC.md, section 8. */
 export const TOLERANCE = 0.025;
 
-/** Measured after the import, s. */
-export const PLANNED_LAP = 0;
+/** Measured after the import, s: 2.7 % faster than the real car, just outside the tolerance. */
+export const PLANNED_LAP = 81.17;

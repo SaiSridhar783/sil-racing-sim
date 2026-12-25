@@ -31,8 +31,8 @@ const STRAIGHT = 1 / 400;
 
 /** Real corners have names. Their road is not made of straights and arcs, so where they begin and end comes from the survey. */
 const BRANDS_HATCH = [
-  ["Paddock Hill Bend", 112, 369], ["Druids", 552, 671], ["Graham Hill Bend", 750, 902], ["Surtees", 1149, 1335], ["Hawthorn Bend", 1963, 2125],
-  ["Westfield Bend", 2326, 2504], ["Sheene Curve", 2588, 2840], ["Stirlings Bend", 2951, 3028], ["Clark Curve", 3396, 3717],
+  ["Paddock Hill Bend", 191, 359], ["Druids", 542, 676], ["Graham Hill Bend", 755, 906], ["Surtees", 1148, 1330], ["Hawthorn Bend", 1957, 2120],
+  ["Westfield Bend", 2314, 2507], ["Sheene Curve", 2588, 2837], ["Stirlings Bend", 2948, 3038], ["Clark Curve", 3391, 3681],
 ] as const;
 
 export function findCorners(track: TrackTable, circuit: Circuit): Corner[] {

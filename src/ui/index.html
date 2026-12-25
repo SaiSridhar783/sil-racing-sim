@@ -12,13 +12,6 @@
       <canvas id="stage" aria-label="Two race cars on a circuit"></canvas>
       <ol id="tower" class="panel" aria-label="Timing"></ol>
       <div id="map" class="panel" role="img" aria-label="Map of the circuit with both cars"></div>
-      <div id="venue" class="panel" hidden>
-        <button type="button" id="move"><b></b><small></small></button>
-        <p id="credits" hidden>
-          Made from data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (<span id="table">ODbL</span>),
-          © Environment Agency (OGL v3). Not connected with the circuit or its owner.
-        </p>
-      </div>
       <div id="messages">
         <p id="caption" class="panel"></p>
         <div id="lamps" class="panel" role="img" aria-label="Start lamps" hidden></div>
@@ -66,6 +59,14 @@
         <button type="button" id="sound" title="Sound (M)">Sound on</button>
       </div>
       <div id="bench" class="panel" role="group" aria-label="Taking apart" hidden></div>
+    </div>
+    <div id="venue" class="panel" hidden>
+      <button type="button" id="move"><b></b><small></small></button>
+      <p id="credits" hidden>
+        Made from data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (<span id="table">ODbL</span>),
+        © Environment Agency copyright and/or database right 2022
+        (<a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">OGL v3</a>). Not connected with the circuit or its owner.
+      </p>
     </div>
     <section id="telemetry" aria-label="Telemetry"></section>
     <aside id="sheet" aria-labelledby="sheet-title" hidden>

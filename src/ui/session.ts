@@ -138,8 +138,9 @@ export class Session {
     return this.replay?.scenario.runs[0].params ?? { venue: this.circuit };
   }
 
-  /** Where the cars race. A case is the same for everybody. */
+  /** Where the cars drive, or the first circuit while they are on the pad. A case is the same for everybody. */
   get circuit(): Circuit {
+    if (this.replay) return this.replay.scenario.runs[0].params?.venue === 2 ? 2 : 0;
     return this.sealed ? 0 : this.place;
   }
 

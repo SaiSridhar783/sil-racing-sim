@@ -29,7 +29,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 | `crates/ecu` | firmware under test: `no_std`, no `unsafe`, no heap, `f32` | `bus` |
 | `crates/ecu-wasm` | board support for the virtual target; a real board would replace it | `ecu`, `bus` |
 | `crates/vehicle` | 14-degree-of-freedom car | nothing |
-| `crates/track` | circuit, racing line, speed profile | nothing |
+| `crates/track` | two circuits, racing line, speed profile; `brands_hatch.rs` is written by `scripts/circuit.py` | nothing |
 | `crates/rig` | sensors, actuators, driver, module exports | `bus`, `vehicle`, `track`; `ecu` in tests only |
 | `crates/sculpt` | turns blended bodies into triangles, for castings and forgings in the teardown | nothing |
 | `src/host` | loads modules, virtual CAN bus with fault injection, one-car simulator | |
@@ -50,6 +50,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build`.
 - `Ecu::new()` is the power-on reset. State that survives it breaks DET-1.
 - Every decision of the firmware marks its `Reason`, at exactly one place in the source; no control function reads a mark. A new rule gets a reason in `reasons.rs`, a sentence in `src/ui/reasons.ts` and a bench run that takes it.
+- `brands_hatch.rs` is under the ODbL (`DATA-LICENCES.md`). Never edit it by hand and never put a number of the TUMFTM database into it. The planned lap in `src/bench/reality.ts` is a measurement: no car parameter changes to improve it.
 - Bench limits come from a regulation or from the car's physics, stated in `because`. Do not move a limit to make a build pass.
 - Scenario scripts use only their arguments, so the page can replay them.
 - The page plays the bench and makes the teardown's shapes in web workers. `scripts/worker.ts` bundles them to `builds/bench-worker.js` and `builds/teardown-worker.js`; `build`, `dev` and `pack` run it first. After a change to a part file while `dev` is running, run `bun scripts/worker.ts`, or page and workers disagree.

@@ -2,6 +2,7 @@
 
 import source from "../../builds/bench-worker.js" with { type: "text" };
 import type { Answer, Task } from "../bench/page-worker.ts";
+import { PLANNED_LAP, REAL_LAP, REAL_LAPS, TOLERANCE } from "../bench/reality.ts";
 import { type Check, passed, type Scenario } from "../bench/scenario.ts";
 import { SCENARIOS } from "../bench/scenarios.ts";
 import type { Build } from "../host/firmware.ts";
@@ -19,6 +20,14 @@ const ORDER = SCENARIOS.map((_, index) => index).sort((a, b) => seconds(SCENARIO
 
 const number = (value: number) =>
   value === Infinity ? "never" : Math.abs(value) >= 1000 ? value.toFixed(0) : String(Number(value.toPrecision(4)));
+
+/** Says it either way: a miss is published like a hit. */
+function againstReality(): string {
+  const off = PLANNED_LAP / REAL_LAP - 1;
+  const percent = (share: number) => `${(100 * Math.abs(share)).toFixed(1)} %`;
+  return `On Brands Hatch this car's planned lap is ${PLANNED_LAP} s. Two real Porsche 911 GT3 R qualified in ${REAL_LAPS.map(({ seconds }) => seconds.toFixed(2)).join(" and ")} s, dry. ` +
+    `Ours is ${percent(off)} ${off < 0 ? "faster" : "slower"} than their mean, ${Math.abs(off) > TOLERANCE ? "outside" : "within"} the ${percent(TOLERANCE)} we allowed before we built the circuit. Nothing was tuned to it.`;
+}
 
 export class ProveSheet {
   readonly element = make("div");
@@ -42,6 +51,7 @@ export class ProveSheet {
       make("p", {}, `${SCENARIOS.length} requirements, each tested by driving the car with this firmware. Open one to see what was measured and why the limit is where it is.`),
       this.firmware.row, make("div", { className: "buttons" }, this.start), this.progress, this.summary,
       ...this.rows.map(({ element }) => element),
+      make("section", {}, make("h3", {}, "Against a real car"), make("p", {}, againstReality())),
     );
     this.refreshBuilds();
     this.reset();

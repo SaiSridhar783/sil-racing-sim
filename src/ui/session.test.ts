@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import type { Scenario } from "../bench/scenario.ts";
 import { type Build, openBuild } from "../host/firmware.ts";
 import { Sim } from "../host/sim.ts";
-import { ROLLING, type Tape, tapeOf } from "../host/tape.ts";
+import { laps } from "../bench/laps.ts";
+import { driveAgain, pack, ROLLING, type Tape, tapeOf, unpack } from "../host/tape.ts";
 import { Session } from "./session.ts";
 import { ENGINES } from "./teardown/engines.ts";
 
@@ -197,6 +198,47 @@ describe("a hidden fault", () => {
     expect([session.scene, session.finished, session.canRewind]).toEqual(["mystery", false, true]);
     expect(state(session)).toEqual(before);
   });
+});
+
+describe("the second circuit", () => {
+  const lengths = (session: Session) => session.cars.map(({ sim }) => Math.round(sim.track.length));
+
+  test("is there after the next start, and the first one comes back as it was", async () => {
+    const session = await racing();
+    run(session, 3);
+    const first = state(session);
+    session.moveTo(2);
+    session.restart();
+    expect([session.venue, ...lengths(session)]).toEqual([{ venue: 2 }, 3905, 3905]);
+    session.moveTo(0);
+    session.restart();
+    run(session, 3);
+    expect(state(session)).toEqual(first);
+  });
+
+  test("is not used for a mystery fault, and a scenario brings its own", async () => {
+    const session = await racing();
+    session.moveTo(2);
+    session.enter("mystery");
+    expect([session.circuit, ...lengths(session)]).toEqual([0, 3986, 3986]);
+    await session.watch(laps.find(({ id }) => id === "LAP-3")!, ecu);
+    expect(session.circuit).toBe(2);
+    await session.watch(laps.find(({ id }) => id === "LAP-1")!, ecu);
+    expect(session.circuit).toBe(0);
+  });
+
+  test("a lap of it survives the way through a link and brings its circuit", async () => {
+    const sim = await Sim.create({ rig, ecu, params: { ...ROLLING, venue: 2 } });
+    while (sim.get("last_lap") === 0) sim.step();
+    const tape = await unpack(await pack(tapeOf(sim, ecu, { rewinds: 0, slow: false })));
+    expect(await driveAgain(tape, rig, ecu)).toEqual({ time: sim.get("last_lap"), clean: true, same: true });
+    const session = await racing();
+    await session.chase(tape, ecu);
+    expect([session.circuit, ...lengths(session)]).toEqual([2, 3905, 3905]);
+    session.moveTo(0);
+    session.restart();
+    expect([session.circuit, session.chased]).toEqual([0, null]);
+  }, 30_000);
 });
 
 describe("a recorded lap", () => {

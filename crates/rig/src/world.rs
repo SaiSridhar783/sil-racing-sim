@@ -105,14 +105,18 @@ pub fn wrap(angle: f64) -> f64 {
 
 impl World {
     pub fn new(params: &Params, car: &CarParams) -> Self {
-        let venue = if params.venue == 0.0 {
-            let track = Track::circuit();
-            let line = racing_line(&track, &grip::limits(car, params.grip));
-            Venue::Circuit { track, line }
-        } else {
+        let venue = if params.venue == 1.0 {
             Venue::Pad {
                 radius: params.pad_radius,
             }
+        } else {
+            let track = if params.venue == 2.0 {
+                Track::brands_hatch()
+            } else {
+                Track::circuit()
+            };
+            let line = racing_line(&track, &grip::limits(car, params.grip));
+            Venue::Circuit { track, line }
         };
         let mut world = Self {
             venue,

@@ -169,6 +169,7 @@ async function buildVenue(wanted: string): Promise<void> {
   venue = wanted;
   building = true;
   const { track } = session.cars[0].sim;
+  showCircuit();
   if (track.length > 0) {
     map.show(track);
     charts.corners = tower.corners = findCorners(track, session.circuit);
@@ -195,11 +196,11 @@ function moveCircuit(): void {
   session.moveTo(session.circuit === 0 ? 2 : 0);
   if (session.scene === "replay") select("watch");
   else restart();
-  showCircuit();
-  if (session.circuit === 2) say("Brands Hatch. A real Porsche 911 GT3 R qualified in 1:23.168 here, dry, in May 2023.");
+  say(session.circuit === 2 ? "Brands Hatch. A real Porsche 911 GT3 R qualified in 1:23.168 here, dry, in May 2023." : "");
 }
 
 function showCircuit(): void {
+  find("venue").hidden = session.venue.venue === 1;
   const { name, about } = CIRCUITS[session.circuit];
   write(find("move").querySelector("b")!, name);
   write(find("move").querySelector("small")!, about);
@@ -435,7 +436,6 @@ async function raceLap({ tape, build }: CheckedLap, race: boolean): Promise<void
   driving.release(session.atTheWheel);
   await session.chase(tape, build);
   tower.refreshBuilds();
-  showCircuit();
   waiting = race;
   follow(race ? 0 : 1);
   useCamera(race ? "chase" : "tv");
@@ -716,7 +716,6 @@ find("lamps").append(...Array.from({ length: 5 }, () => make("i")));
 showSheet(false);
 useCamera("tv");
 labelCars();
-showCircuit();
 await buildVenue(JSON.stringify(session.venue));
 // The first pictures take longest, so a few are drawn behind the notice before the lamps start.
 building = true;
