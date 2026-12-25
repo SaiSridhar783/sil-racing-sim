@@ -1,4 +1,4 @@
-// bun run sil [--ecu file.wasm] [--only ABS] [--seed 2]
+// bun run sil [--ecu file.wasm] [--only ABS] [--seed 2] [--same reports/before.json]
 
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
@@ -18,7 +18,12 @@ const measured = (c: Check) => {
 };
 
 const { values } = parseArgs({
-  options: { ecu: { type: "string" }, only: { type: "string", default: "" }, seed: { type: "string", default: "1" } },
+  options: {
+    ecu: { type: "string" },
+    only: { type: "string", default: "" },
+    seed: { type: "string", default: "1" },
+    same: { type: "string" },
+  },
 });
 /** Of the sensor noise. */
 const seed = Number(values.seed);
@@ -36,12 +41,14 @@ let simulated = 0;
 
 /** Plays one scenario and prints its line; the most important check of each scenario comes first. */
 function report(scenario: Scenario) {
+  let fingerprints: string[] = [];
   const checks = play(
     {
       ...scenario,
       runs: scenario.runs.map((run) => ({ ...run, params: { seed, ...run.params } })),
       judge(logs) {
         simulated += logs.reduce((ms, log) => ms + log.ticks, 0) / 1000;
+        fingerprints = logs.map((log) => log.fingerprint);
         return scenario.judge(logs);
       },
     },
@@ -52,8 +59,11 @@ function report(scenario: Scenario) {
   console.log(`${verdict}  ${scenario.id.padEnd(6)}  ${scenario.title.padEnd(titleWidth)}  ${measured(failed[0] ?? checks[0])}`);
   for (const c of failed) console.log(`        ${measured(c)}\n          ${c.because}`);
   const { id, title, requirement } = scenario;
-  return { id, title, requirement, passed: failed.length === 0, checks: checks.map((c) => ({ ...c, passed: passed(c) })) };
+  return { id, title, requirement, fingerprints, passed: failed.length === 0, checks: checks.map((c) => ({ ...c, passed: passed(c) })) };
 }
+
+/** An earlier report, read before this one may take its place. */
+const before: { results: { id: string; fingerprints: string[] }[] } | null = values.same ? await Bun.file(values.same).json() : null;
 
 const start = performance.now();
 const results = selected.map(report);
@@ -69,4 +79,11 @@ console.log(
   `\n${results.length - failures} passed, ${failures} failed; ` +
     `${simulated.toFixed(0)} s simulated in ${elapsed.toFixed(1)} s, ${(simulated / elapsed).toFixed(0)} x real time`,
 );
-process.exit(failures === 0 ? 0 : 1);
+
+/** Runs that both reports hold but that did not behave alike, to the last bit. */
+const changed = results.flatMap(({ id, fingerprints }) => {
+  const earlier = before?.results.find((result) => result.id === id)?.fingerprints ?? [];
+  return fingerprints.flatMap((print, i) => (earlier[i] === undefined || earlier[i] === print ? [] : [`${id}, run ${i + 1}: behaves differently`]));
+});
+if (before) console.log(changed.length === 0 ? `Every run behaves as in ${values.same}` : changed.join("\n"));
+process.exit(failures === 0 && changed.length === 0 ? 0 : 1);

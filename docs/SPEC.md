@@ -539,8 +539,8 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 `because` carries the reason into the report. A limit chosen only because the current build passes it is worthless: if the finished car misses
 one, find out whether the firmware, the rig or the limit is wrong, and say which.
 
-`bun run sil [--ecu file.wasm] [--only ABS] [--seed 2]` plays every scenario on one reused `Sim`, prints one line per scenario and every failing check, writes
-`reports/sil.json`, exits 1 on failure.
+`bun run sil [--ecu file.wasm] [--only ABS] [--seed 2] [--same file.json]` plays every scenario on one reused `Sim`, prints one line per scenario and every failing check, writes
+`reports/sil.json`, exits 1 on failure. The report holds the fingerprint of every run; `--same` names the runs that differ from those of an earlier report, and then exits 1 too.
 
 `bun run tune` breeds faster calibrations: a candidate replaces the best one only if it laps faster, dry and wet, and still meets every requirement.
 
