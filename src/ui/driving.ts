@@ -1,6 +1,7 @@
 // Turns a keyboard or gamepad into the driver inputs of one car.
 
 import type { Sim } from "../host/sim.ts";
+import { stepped } from "../host/tape.ts";
 
 type Car = Pick<Sim, "get" | "set">;
 type Control = "left" | "right" | "throttle" | "brake" | "up" | "down" | "recover";
@@ -77,9 +78,10 @@ export class Driving {
       this.pressed(control) || (pad?.buttons[PAD[control]].pressed ?? false);
     this.manual ||= pressed("up") || pressed("down");
 
-    car.set("in_steer", this.steer(car));
-    car.set("in_throttle", this.throttle);
-    car.set("in_brake", this.brake);
+    // The car gets the values a recording can hold; rounding only in the recording would give another lap.
+    car.set("in_steer", stepped(this.steer(car)));
+    car.set("in_throttle", stepped(this.throttle));
+    car.set("in_brake", stepped(this.brake));
     if (this.manual) {
       car.set("in_up", Number(pressed("up")));
       car.set("in_down", Number(pressed("down")));

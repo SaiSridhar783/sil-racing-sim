@@ -14,6 +14,7 @@ simulated GT3-class car. The same two binaries run in the headless requirements 
 | `bun run dev` | the page on http://localhost:5180 |
 | `bun run sil` | requirements bench; `--only ABS`, `--ecu path.wasm`, `--seed 2`; `--same report.json` names the runs that differ from those of an earlier report |
 | `bun run mutate` | plant known defects in the firmware and check that the bench catches each one; also writes `builds/defects/`, which the page imports, so a fresh copy needs it once before `dev` or `pack` |
+| `bun run lap file.lap` | drives a recorded lap again and says whether it counts; also takes a link |
 | `bun run tune` | search for a faster calibration, `--minutes 8`; a gain is written to `builds/tuned.wasm` |
 | `bun run check` | build, types, format, lint, unit tests, bench and a Cortex-M4 build of the firmware, side by side |
 | `bun run pack` | the page as one HTML file in `dist/` |
@@ -53,6 +54,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - `builds/sculpt.wasm` and the second half of `src/ui/teardown/sculpt.ts` talk to each other through raw memory. Change both together.
 - `src/ui/scene/body.ts` and `src/ui/scene/livery.ts` also feed `src/ui/teardown/panels.ts`: a change to the racing car's skin changes the panels, their openings and what fits behind them.
 - A part that is renamed in the teardown has to be renamed in `src/ui/mystery/faults.ts`; its test says which. After a change to a fault, the driver or the car, `signs.test.ts` says whether every fault can still be found.
+- A parameter the player can change while driving belongs in `LIVE` of `src/host/tape.ts`, a new starting choice in `SETUP`; otherwise recorded laps of it are refused or come out wrong.
 - Let go of the wheel (`driving.release(session.atTheWheel)`) before every change of scene.
 - Part files of the teardown run in the page and in its workers, so they must not touch the DOM, and must give the same list of parts in the same order every time.
 - `Sim.save` and `Bus.save` hold every bit of run state. Anything added to either class goes in there too, or rewind drifts.

@@ -3,11 +3,13 @@
 //! Each wheel tells what pressure the road can hold at this moment: the modelled caliper pressure plus what the
 //! wheel's acceleration adds to it. A wheel-speed error moves the request away from there.
 use crate::cal;
+use crate::reasons::Reason;
 use crate::wheels::{Trust, Wheels};
 use bus::BrakeCmd;
 
 pub struct Abs {
     channels: [Channel; 4],
+    pub why: [Reason; 4],
 }
 
 /// The car as every wheel sees it this cycle.
@@ -24,6 +26,7 @@ impl Abs {
     pub const fn new() -> Self {
         Self {
             channels: [Channel::NEW; 4],
+            why: [Reason::Nothing; 4],
         }
     }
 
@@ -48,33 +51,58 @@ impl Abs {
                 let own_rate = wheels.rate[i] - (1.0 - target) * motion.acceleration;
                 let error = wheels.speed[i] - (1.0 - target) * motion.rolling[i];
                 request[i] = channel.slip_law(braked_with + own_rate / axle.braking_per_bar, error);
+                self.why[i] = if error < 0.0 {
+                    Reason::WheelTooSlow
+                } else {
+                    Reason::GripToSpare
+                };
             } else {
                 // Nothing to learn from this wheel; assume it stands what its caliper gives.
                 channel.road_bar = channel.caliper_bar;
-                request[i] = self.blind_request(i, wheels.trust[i]);
+                (request[i], self.why[i]) = self.blind_request(i, wheels.trust[i]);
             }
         }
         // One pressure for both rear wheels keeps the car straight.
-        let rear = request[2].min(request[3]) * blind_rear_share(wheels, motion.lateral);
+        let share = blind_rear_share(wheels, motion.lateral);
+        let rear = request[2].min(request[3]) * share;
+        if share < 1.0 {
+            self.why[2..].fill(Reason::BlindRear);
+        } else {
+            self.why[2 + usize::from(request[2] < request[3])] = Reason::OtherRearDecides;
+        }
         request[2] = rear;
         request[3] = rear;
 
         let allowed = dial > 0 && motion.speed > cal::ABS_MIN_SPEED;
         for i in 0..4 {
             self.channels[i].command(request[i], line[i], allowed);
+            if !self.channels[i].active {
+                self.why[i] = if allowed {
+                    Reason::PedalDecides
+                } else if dial == 0 {
+                    Reason::AbsOff
+                } else {
+                    Reason::TooSlowForAbs
+                };
+            }
         }
         self.brake_cmd()
     }
 
     /// A wheel without a usable reading. The front follows the other front wheel; at the rear the healthy wheel
     /// decides for both, so a blind one asks for nothing.
-    fn blind_request(&self, wheel: usize, trust: Trust) -> f32 {
+    fn blind_request(&self, wheel: usize, trust: Trust) -> (f32, Reason) {
         let front = wheel < 2;
         match trust {
-            Trust::Good | Trust::Doubtful => self.channels[wheel].ceiling_bar(),
-            Trust::FaultyMaybeLocked if front => 0.0,
-            _ if front => cal::BLIND_SHARE * self.channels[wheel ^ 1].caliper_bar,
-            _ => f32::INFINITY,
+            Trust::Good | Trust::Doubtful => {
+                (self.channels[wheel].ceiling_bar(), Reason::HoldsForDoubt)
+            }
+            Trust::FaultyMaybeLocked if front => (0.0, Reason::OpensAfterFreeze),
+            _ if front => (
+                cal::BLIND_SHARE * self.channels[wheel ^ 1].caliper_bar,
+                Reason::FollowsOtherFront,
+            ),
+            _ => (f32::INFINITY, Reason::Nothing),
         }
     }
 
@@ -86,6 +114,7 @@ impl Abs {
             channel.active = true;
             channel.limit_bar = 0.0;
         }
+        self.why = [Reason::PowerUpRelease; 4];
         self.brake_cmd()
     }
 
@@ -101,6 +130,20 @@ impl Abs {
     /// Wheels under control, one bit each.
     pub fn active(&self) -> u8 {
         self.brake_cmd().active
+    }
+
+    /// Modelled pressure in each caliper.
+    pub fn caliper_bar(&self) -> [f32; 4] {
+        self.channels.map(|channel| channel.caliper_bar)
+    }
+
+    pub fn limit_bar(&self) -> [f32; 4] {
+        self.channels.map(|channel| channel.limit_bar)
+    }
+
+    /// Braking force the road takes from each wheel, N.
+    pub fn road_n(&self) -> [f32; 4] {
+        core::array::from_fn(|i| self.channels[i].road_bar * AXLE[i / 2].force_per_bar)
     }
 
     /// Modelled brake torque of each wheel, N m.

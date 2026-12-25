@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { openBuild } from "../host/firmware.ts";
 import type { Channel, Param, TrackField } from "../host/names.gen.ts";
 import { Sim } from "../host/sim.ts";
+import { byHand, driveAgain, fromLink, pack, ROLLING, tapeOf, toLink, unpack } from "../host/tape.ts";
 import { Driving } from "./driving.ts";
 
 const FRAME = 0.016;
@@ -146,8 +147,8 @@ describe("gamepad", () => {
     const { driving, frames } = atTheWheel({ speed: 5 });
     plugIn(0.1, {});
     expect(frames(1)).toEqual({});
-    plugIn(-0.5, { 7: 0.8, 5: 1 });
-    expect(frames(1)).toMatchObject({ in_throttle: 0.8, in_brake: 0, in_up: 1, in_down: 0 });
+    plugIn(-0.5, { 7: 0.75, 5: 1 });
+    expect(frames(1)).toMatchObject({ in_throttle: 0.75, in_brake: 0, in_up: 1, in_down: 0 });
     expect(frames(1).in_steer).toBeCloseTo(0.25);
     expect(driving.engaged).toBe(true);
   });
@@ -245,30 +246,45 @@ class Player {
   }
 }
 
-/** One lap from a rolling start on the real car, or null if it spins, stops or takes far too long. */
-async function lapTime(dial: number, pace: number): Promise<number | null> {
-  const build = async (name: string) => openBuild(name, await Bun.file(new URL(`../../builds/${name}.wasm`, import.meta.url)).arrayBuffer());
-  const params = { start_s: -150, start_speed: 45, dial_tc: dial, dial_abs: dial };
-  const sim = await Sim.create({ rig: await build("rig"), ecu: await build("ecu"), params });
+const build = async (name: string) => openBuild(name, await Bun.file(new URL(`../../builds/${name}.wasm`, import.meta.url)).arrayBuffer());
+const [rig, ecu] = [await build("rig"), await build("ecu")];
+
+/**
+ * The real car after one lap from a rolling start, or null if it spins, stops or takes far too long. `width` is how much of the
+ * way to the racing line the player uses: all of it, and the car runs wide out of the corners.
+ */
+async function lap(dial: number, pace: number, width = 1): Promise<Sim | null> {
+  const sim = await Sim.create({ rig, ecu, params: { ...ROLLING, dial_tc: dial, dial_abs: dial } });
   const { track } = sim;
   const [x, y, heading, line_n, line_v] = (["x", "y", "heading", "line_n", "line_v"] as const).map((field) => track.column(field));
-  const player = new Player(sim, track.length, { x, y, heading, line_n, line_v }, pace);
+  const player = new Player(sim, track.length, { x, y, heading, line_n: line_n.map((n) => n * width), line_v }, pace);
   while (sim.get("last_lap") === 0) {
     player.frame();
     sim.step(FRAME * 1000);
     const spun = Math.abs(sim.get("beta")) > 0.7;
     if (spun || sim.get("speed") < 1 || sim.tick > 200_000) return null;
   }
-  return sim.get("last_lap");
+  return sim;
 }
 
 describe("a player with two arrow keys on the real car", () => {
   for (const pace of [0.7, 0.8]) {
     test(`laps the circuit with the electronics on at ${pace} of the racing speed`, async () => {
-      expect(await lapTime(5, pace)).toBeLessThan(125);
+      expect((await lap(5, pace))?.get("last_lap")).toBeLessThan(125);
     }, 30_000);
     test(`spins with the electronics off at ${pace} of the racing speed`, async () => {
-      expect(await lapTime(0, pace)).toBeNull();
+      expect(await lap(0, pace)).toBeNull();
     }, 30_000);
   }
+
+  test("drives a lap that fits a link and comes out the same when it is driven again", async () => {
+    const tape = tapeOf((await lap(5, 0.8, 0.8))!, ecu, { rewinds: 0, slow: false });
+    const bytes = await pack(tape);
+    const link = toLink("", bytes);
+    console.log(`${tape.time.toFixed(3)} s, ${tape.writes.length} values, ${bytes.length} bytes, link ${link.length} characters`);
+    expect(link.length).toBeLessThanOrEqual(6000);
+    const received = await unpack(fromLink(link));
+    expect(byHand(received)).toBe(true);
+    expect(await driveAgain(received, rig, ecu)).toEqual({ time: tape.time, clean: true, same: true });
+  }, 30_000);
 });

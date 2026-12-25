@@ -14,6 +14,7 @@ mod diagnosis;
 mod gears;
 mod launch;
 mod misfire;
+mod reasons;
 mod signals;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,8 @@ use comms::Receivers;
 use diagnosis::{CarState, Diagnosis};
 use gears::Gears;
 use launch::Launch;
+pub use reasons::Reasons;
+use reasons::{LAYOUT, Reason};
 use signals::{Estimates, Signals};
 use torque::Engine;
 use traction::{Drive, Traction};
@@ -51,6 +54,7 @@ pub struct Ecu {
     coded: bool,
     /// Last command sent, or what it would have been.
     torque: TorqueCmd,
+    torque_why: Reason,
     /// Whether the brakes were found applied at power-up is still open.
     brakes_unknown: bool,
     /// Time since the valves were opened because of that; `None` when they are not.
@@ -86,6 +90,7 @@ impl Ecu {
                 clutch: 0.0,
                 gear: 0,
             },
+            torque_why: Reason::Nothing,
             brakes_unknown: true,
             power_up_release_ms: None,
             brake_counter: 0,
@@ -125,6 +130,8 @@ impl Ecu {
         self.control_torque(&signals);
         if self.gears.target().is_some() {
             send(tx, &self.torque, &mut self.torque_counter);
+        } else {
+            self.torque_why = Reason::NoGearYet;
         }
     }
 
@@ -208,6 +215,40 @@ impl Ecu {
         send(tx, &status, &mut self.status_counter);
     }
 
+    /// Why the last tick did what it did. Only reads: asking changes nothing.
+    pub fn reasons(&self) -> Reasons {
+        let signals = self.gather_signals();
+        let speed = self.reference.speed();
+        let possible = self.diagnosis.slip_control_possible(&self.rx);
+        let dials = self.rx.dials();
+        Reasons {
+            layout: LAYOUT,
+            brake: self.abs.why,
+            sensor: self.diagnosis.sensor_why(),
+            torque: self.torque_why,
+            clutch: self.launch.why,
+            gear: self.gears.why,
+            speed: self.reference.why,
+            car_speed: speed,
+            wheel_speed: self.wheels.speed,
+            slip: core::array::from_fn(|i| {
+                let rolling = signals.turn.rolling_speed(i, speed);
+                (self.wheels.speed[i] - rolling) / self.wheels.speed[i].max(rolling).max(1.0)
+            }),
+            slip_target: cal::slip_target(dials.abs),
+            caliper_bar: self.abs.caliper_bar(),
+            limit_bar: self.abs.limit_bar(),
+            road_n: self.abs.road_n(),
+            rpm: signals.rpm,
+            rev_limit: self.engine.data.rev_limit,
+            asked_rpm: self.gears.asked_rpm,
+            engine_nm: self.engine.torque(signals.rpm, self.torque.ign_cut),
+            ignition_cut: self.torque.ign_cut,
+            plate: signals.plate,
+            traction_dial: if possible { f32::from(dials.tc) } else { 0.0 },
+        }
+    }
+
     fn gather_signals(&self) -> Signals {
         let speed = self.reference.speed();
         let last = Estimates {
@@ -235,11 +276,8 @@ impl Ecu {
 
     fn control_brakes(&mut self, signals: &Signals) -> BrakeCmd {
         let brake_bar = signals.driver.brake_bar;
-        let dial = if self.diagnosis.slip_control_possible(&self.rx) {
-            self.rx.dials().abs
-        } else {
-            0
-        };
+        let possible = self.diagnosis.slip_control_possible(&self.rx);
+        let dial = if possible { self.rx.dials().abs } else { 0 };
         if self.brakes_unknown && self.rx.driver.is_settled() {
             self.brakes_unknown = false;
             if brake_bar > cal::POWER_UP_BRAKED_BAR {
@@ -261,7 +299,11 @@ impl Ecu {
             lateral: signals.ay,
             rolling: core::array::from_fn(|i| signals.turn.rolling_speed(i, speed)),
         };
-        self.abs.update(dial, brake_bar, &motion, &self.wheels)
+        let brakes = self.abs.update(dial, brake_bar, &motion, &self.wheels);
+        if !possible {
+            self.abs.why = [Reason::TooFewWheels; 4];
+        }
+        brakes
     }
 
     /// `None` once the valves have been open long enough for every wheel to turn with the car.
@@ -284,12 +326,13 @@ impl Ecu {
         let driver = &signals.driver;
         let demand = self.gears.demand(driver.pedal_a.min(driver.pedal_b));
         let limits = [
-            torque::Limit::cut(self.traction.cut()),
+            self.traction.limit(),
             self.gears.limit(speed, rpm, &self.engine.data),
             self.launch.limit(&self.engine, rpm),
             self.diagnosis.engine_limit(&self.rx, rpm),
         ];
         let result = torque::arbitrate(demand, limits, &self.engine, rpm);
+        self.torque_why = result.why;
 
         let engine_nm = self.engine.torque(rpm, result.ignition_cut);
         let rear_speed = self.wheels.fastest_rear().map_or(speed, |(rear, _)| rear);

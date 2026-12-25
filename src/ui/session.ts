@@ -5,6 +5,7 @@ import { Player, type Scenario } from "../bench/scenario.ts";
 import type { Build } from "../host/firmware.ts";
 import type { Param } from "../host/names.gen.ts";
 import { Sim } from "../host/sim.ts";
+import { byHand, repeater, ROLLING, type Tape, tapeOf } from "../host/tape.ts";
 import { History } from "./history.ts";
 import { ENGINES, type EngineSpec } from "./teardown/engines.ts";
 import { gapBetween, Trail } from "./trail.ts";
@@ -24,7 +25,6 @@ const OFF = { dial_tc: 0, dial_abs: 0 };
 const GRID = { start_s: -8, marshal: 1 };
 /** Car B's place on the grid is ten metres back and to the right, so that neither car hides the other in turn 1. */
 const SECOND_ON_GRID = { ...GRID, start_s: -18, drv_lane: -3.5 };
-const ROLLING = { start_s: -150, start_speed: 45 };
 
 /** Starting parameters of both cars. */
 const SCENES = {
@@ -51,6 +51,12 @@ export interface Car {
   trail: Trail;
 }
 
+/** A recorded lap, and what writes its values into car B. */
+interface Ghost {
+  tape: Tape;
+  repeat: (sim: Sim) => void;
+}
+
 interface Replay {
   scenario: Scenario;
   build: Build;
@@ -73,6 +79,8 @@ export class Session {
   pace = 1;
   /** Called after the cars have jumped to a new start or back in time. */
   onJump: () => void = () => {};
+  /** Called when car A ends the first lap after the start in the driving scene: null if it does not count or a person did not drive all of it. */
+  onFinish: (tape: Tape | null) => void = () => {};
 
   private racers!: Car[];
   private replay: Replay | null = null;
@@ -82,6 +90,10 @@ export class Session {
   /** Index into ENGINES, which is also the value of the rig parameter. */
   private readonly engines = [0, 0];
   private breakage: Breakage | null = null;
+  private ghost: Ghost | null = null;
+  /** What made the lap of car A easier. A recorded lap says so. */
+  private help = { rewinds: 0, slow: false };
+  private lapOver = false;
   /** Simulated milliseconds owed to the picture, less than one after every frame. */
   private owed = 0;
 
@@ -165,10 +177,31 @@ export class Session {
   restart(): void {
     this.owed = 0;
     this.paused = false;
+    this.help = { rewinds: 0, slow: false };
+    this.lapOver = false;
     if (this.replay) this.startAgain(this.replay);
     else this.racers.forEach((_, i) => this.placeOnGrid(i as CarIndex));
     this.history = this.replay ? null : new History(this.racers);
     this.onJump();
+  }
+
+  /** The recorded lap that car B repeats in the driving scene, or null. */
+  get chased(): Tape | null {
+    return this.scene === "drive" ? this.ghost?.tape ?? null : null;
+  }
+
+  /** Car B repeats a recorded lap, and car A gets the engine it was driven with. */
+  async chase(tape: Tape, build: Build): Promise<void> {
+    if (this.racers[1].build !== build) this.racers[1] = await this.assemble(build);
+    this.ghost = { tape, repeat: repeater(tape) };
+    this.engines.fill(tape.setup.engine);
+    this.enter("drive");
+  }
+
+  /** Car B is an opponent again. */
+  dismiss(): void {
+    this.ghost = null;
+    this.restart();
   }
 
   /** Null = car B has been repaired. */
@@ -192,7 +225,12 @@ export class Session {
     if (!this.history) return;
     this.owed = 0;
     this.history.rewind(seconds);
+    this.help.rewinds++;
+    // A line crossed again counts again.
+    this.lapOver = this.racers[0].sim.get("last_lap") > 0;
     this.racers.forEach(({ sim }, i) => {
+      // With the dials of today a recorded lap would come out differently.
+      if (i === 1 && this.chased) return;
       for (const dial of ["dial_tc", "dial_abs"] as const) sim.set(dial, this.dials[i][dial]);
     });
     this.onJump();
@@ -218,6 +256,7 @@ export class Session {
 
   /** A firmware cannot take over the memory of another one, so both cars start again. */
   async install(car: CarIndex, build: Build): Promise<void> {
+    if (car === 1) this.ghost = null;
     this.racers[car] = await this.assemble(build);
     if (!this.replay) this.restart();
   }
@@ -229,17 +268,19 @@ export class Session {
 
   /** Nobody changes an engine on the road, so both cars start again. */
   fitEngine(car: CarIndex, engineId: string): void {
+    if (car === 1) this.ghost = null;
     this.engines[car] = ENGINES.findIndex(({ id }) => id === engineId);
     if (!this.replay) this.restart();
   }
 
   dial(car: CarIndex, dial: Dial): number {
-    return this.replay ? this.replay.scenario.runs[car].params[dial] ?? ON[dial] : this.dials[car][dial];
+    if (this.replay) return this.replay.scenario.runs[car].params[dial] ?? ON[dial];
+    return car === 1 && this.chased ? this.chased.setup[dial] : this.dials[car][dial];
   }
 
   /** Takes effect at once, like the knob on the steering wheel. */
   turnDial(car: CarIndex, dial: Dial, value: number): void {
-    if (this.replay || this.sealed) return;
+    if (this.replay || this.sealed || (car === 1 && this.chased)) return;
     this.dials[car][dial] = Math.min(11, Math.max(0, value));
     this.racers[car].sim.set(dial, this.dials[car][dial]);
   }
@@ -256,6 +297,7 @@ export class Session {
   /** Runs whole ticks for `dt` real seconds and returns the seconds simulated. */
   advance(dt: number): number {
     if (this.paused || this.finished) return 0;
+    if (this.pace < 1) this.help.slow = true;
     this.owed += Math.min(dt, LONGEST_FRAME) * 1000 * this.pace;
     const ticks = Math.floor(this.owed);
     this.owed -= ticks;
@@ -273,12 +315,21 @@ export class Session {
       else {
         if (this.scene === "race") sim.set("drv_heavy", this.gentle(i as CarIndex) ? 0 : 1);
         this.breakCar(i as CarIndex);
+        if (i === 1 && this.chased) this.ghost!.repeat(sim);
         sim.step();
       }
       trail.record();
       if (playing) this.followReplay(i as CarIndex, player.ended);
     });
+    if (this.scene === "drive" && !this.lapOver && this.racers[0].sim.get("last_lap") > 0) this.finishLap();
     this.history?.record();
+  }
+
+  private finishLap(): void {
+    this.lapOver = true;
+    const { sim, build } = this.racers[0];
+    const tape = tapeOf(sim, build, this.help);
+    this.onFinish(sim.get("last_lap_valid") === 1 && byHand(tape) ? tape : null);
   }
 
   /** Counted in ticks, so that it does not depend on the frame rate, and a rewound car breaks again in the same way. */
@@ -307,7 +358,9 @@ export class Session {
 
   private placeOnGrid(car: CarIndex): void {
     const racer = this.racers[car];
-    racer.sim.reset({ params: { ...SCENES[this.onRoad][car], ...this.dials[car], engine: this.sealed ? 0 : this.engines[car] } });
+    const recorded = car === 1 ? this.chased?.setup : undefined;
+    const own = { ...SCENES[this.onRoad][car], ...this.dials[car], engine: this.sealed ? 0 : this.engines[car] };
+    racer.sim.reset({ params: recorded ? { ...ROLLING, ...recorded } : own });
     racer.trail = new Trail(racer.sim);
   }
 

@@ -4,7 +4,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use bus::Frame;
-use ecu::Ecu;
+use core::mem::MaybeUninit;
+use ecu::{Ecu, Reasons};
 
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
@@ -40,6 +41,15 @@ extern "C" fn ecu_can_rx(id: u32, lo: u32, hi: u32) {
 #[unsafe(no_mangle)]
 extern "C" fn ecu_tick() {
     ecu().tick(&mut |f| unsafe { can_tx(f.id.into(), f.data as u32, (f.data >> 32) as u32) });
+}
+
+static mut REASONS: MaybeUninit<Reasons> = MaybeUninit::uninit();
+
+/// Optional: why the firmware acts as it does, as of the last tick. Computed only when asked.
+#[unsafe(no_mangle)]
+extern "C" fn ecu_reasons() -> *const Reasons {
+    let table = &raw mut REASONS;
+    unsafe { (&mut *table).write(ecu().reasons()) }
 }
 
 #[panic_handler]

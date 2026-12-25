@@ -11,7 +11,7 @@ import { choice, make, write } from "./dom.ts";
 const WATCHABLE = /^(ABS|TRC|BRK|LAP)-|^WSS-1$/;
 /** Leaves the other half of the processor to the picture. */
 const WORKERS = Math.max(1, navigator.hardwareConcurrency >> 1);
-const SCRIPT = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+export const SCRIPT = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
 
 /** Longest first, or one worker would still be driving a lap when the others have finished. */
 const seconds = ({ runs }: Scenario) => runs.reduce((sum, run) => sum + run.seconds, 0);

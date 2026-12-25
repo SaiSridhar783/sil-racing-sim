@@ -3,13 +3,14 @@
 //! The same idea as in `abs`: the modelled drive torque, less what accelerates the wheels, is what the road takes.
 //! A wheel-speed error moves the request away from there.
 use crate::cal;
-use crate::torque::Engine;
+use crate::reasons::Reason;
+use crate::torque::{Engine, Limit};
 use crate::wheels::Wheels;
 
 pub struct Traction {
     /// Torque the road takes from both rear wheels, N m.
     road_nm: f32,
-    cut: f32,
+    limit: Limit,
 }
 
 pub struct Drive {
@@ -32,13 +33,17 @@ impl Traction {
     pub const fn new() -> Self {
         Self {
             road_nm: 0.0,
-            cut: 0.0,
+            limit: Limit::NONE,
         }
     }
 
     /// Ignition cut taken by the last `update`.
     pub fn cut(&self) -> f32 {
-        self.cut
+        self.limit.ignition_cut
+    }
+
+    pub fn limit(&self) -> Limit {
+        self.limit
     }
 
     /// Every fast task with a gear engaged. `dial` 0 cuts nothing and only follows the road.
@@ -70,13 +75,13 @@ impl Traction {
             let request = self.road_nm
                 + cal::TC_BANDWIDTH * inertia / cal::REAR_RADIUS_M
                     * slip_reserve(dial, motion, wheels);
-            self.cut = engine.cut_for(request / gain, rpm);
+            self.limit = Limit::cut(engine.cut_for(request / gain, rpm), Reason::WheelsSpin);
         }
     }
 
     /// No engine torque reaches the wheels, or it must not be touched.
     pub fn pause(&mut self) {
-        self.cut = 0.0;
+        self.limit = Limit::NONE;
     }
 }
 

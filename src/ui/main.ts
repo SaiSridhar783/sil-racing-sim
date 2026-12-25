@@ -2,12 +2,14 @@
 
 import type { Scenario } from "../bench/scenario.ts";
 import type { Build } from "../host/firmware.ts";
+import { byHand, fromLink, pack, type Tape, unpack } from "../host/tape.ts";
 import { BreakSheet } from "./break-sheet.ts";
 import { flawOf, openBuiltIn, openFile, openRig } from "./builds.ts";
 import { Charts } from "./charts.ts";
 import { findCorners } from "./circuit.ts";
 import { find, make, write } from "./dom.ts";
 import { DriveSheet } from "./drive-sheet.ts";
+import { type CheckedLap, checkLap, lapTime } from "./laps.ts";
 import { Driving } from "./driving.ts";
 import type { Case } from "./mystery/case.ts";
 import type { Fault, PadTestName } from "./mystery/faults.ts";
@@ -45,6 +47,7 @@ const PANEL_MS = 100;
 window.addEventListener("error", ({ message }) => write(find("loading"), `The page could not start. ${message}`));
 
 const [rig, builds] = await Promise.all([openRig(), openBuiltIn()]);
+const builtIn = [...builds];
 const session = await Session.create(rig, builds[0]);
 const { track } = session.cars[0].sim;
 const corners = findCorners(track);
@@ -57,9 +60,19 @@ const tags = new Tags();
 const dash = new Dash();
 const map = new RoadMap(track);
 const charts = new Charts(session, corners);
-const tower = new Tower(session, corners, builds, { follow, install, open });
+const tower = new Tower(session, corners, builds, { follow, install, open, openLap: (file) => void file.arrayBuffer().then((bytes) => openLap(new Uint8Array(bytes))) });
 const sheets = {
-  drive: new DriveSheet(session),
+  drive: new DriveSheet(session, {
+    race: (lap) => void raceLap(lap, true),
+    watch: (lap) => void raceLap(lap, false),
+    dismiss() {
+      driving.release(session.atTheWheel);
+      session.dismiss();
+      waiting = true;
+    },
+    open: (file) => void file.arrayBuffer().then((bytes) => openLap(new Uint8Array(bytes))),
+    say: (text) => say(text),
+  }, (build) => !builtIn.includes(build)),
   break: new BreakSheet(() => session.cars[1].sim),
   prove: new ProveSheet(rig, builds, watchScenario),
   mystery: new MysterySheet(session, {
@@ -133,7 +146,7 @@ function raceEngine(engine: string): void {
 
 /** The cars stand somewhere else: tell everyone who remembers where they were. */
 session.onJump = () => {
-  stage.ghost = session.sealed ? 0 : null;
+  stage.ghost = session.sealed ? 0 : session.chased ? 1 : null;
   session.cars.forEach((_, i) => sound.fit(i as CarIndex, session.engineOf(i as CarIndex)));
   const wanted = JSON.stringify(session.venue);
   if (session.cars.length === 1) stage.followed = 0;
@@ -316,9 +329,79 @@ function leaveTeardown(next: Tab): boolean {
   return true;
 }
 
+/** What the lap that a car has finished is worth. */
+function lapNotice(car: CarIndex): string {
+  const time = session.cars[car].sim.get("last_lap");
+  const ghost = session.chased?.time;
+  const gap = ghost === undefined ? "" : `, ${Math.abs(time - ghost).toFixed(2)} s ${time > ghost ? "behind" : "ahead of"} the ghost`;
+  return `${lapTime(time)}${gap}`;
+}
+
+session.onFinish = (tape) => {
+  const { sim, build } = session.cars[0];
+  if (sim.get("last_lap_valid") !== 1) return say(`${lapTime(sim.get("last_lap"))}, but the car left the track, so the lap does not count.`);
+  if (!tape) return say("The computer drove part of this lap, so it cannot be shared.");
+  say(`${lapNotice(0)}. Share it under Drive.`);
+  void offerLap(tape, build);
+};
+
+/** Checks the very bytes that will be sent. */
+async function offerLap(driven: Tape, build: Build): Promise<void> {
+  sheets.drive.check();
+  const bytes = await pack(driven);
+  const tape = await unpack(bytes);
+  const lap = await checkLap(tape, rig, build);
+  sheets.drive.keep(lap?.same && lap.clean ? { tape, bytes, build, own: true } : null);
+}
+
+/** From a link or a file, so it may be anything. */
+async function openLap(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  select("drive");
+  say("Checking the lap by driving it first.");
+  try {
+    const tape = await unpack(bytes);
+    const build = builds.find(({ sha }) => sha === tape.ecu) ?? builds[0];
+    const lap = await checkLap(tape, rig, build);
+    if (!lap?.same) {
+      return say(`This lap of ${lapTime(tape.time)} does not come out the same here. It was driven in another version of the car, or with a firmware this page does not have.`);
+    }
+    if (!lap.clean || !byHand(tape)) return say("This lap repeats, but it does not count.");
+    const checked = { tape, bytes, build, own: false };
+    sheets.drive.keep(checked);
+    // Without keys nobody can race it.
+    const touch = matchMedia("(pointer: coarse)").matches && !navigator.getGamepads?.().some((pad) => pad !== null);
+    if (!touch) return say(`A lap of ${lapTime(tape.time)}, driven by hand. Race against it, or watch it.`);
+    await raceLap(checked, false);
+    say(`A lap of ${lapTime(tape.time)}, driven by hand. To race against it, open the link on a computer with a keyboard.`);
+  } catch (error) {
+    say(`${(error as Error).message}.`);
+  }
+}
+
+function openLink(): void {
+  if (!location.hash.startsWith("#lap=")) return;
+  try {
+    void openLap(fromLink(location.hash));
+  } catch (error) {
+    say(`${(error as Error).message}.`);
+  }
+}
+
+/** Car B becomes the ghost of a recorded lap. */
+async function raceLap({ tape, build }: CheckedLap, race: boolean): Promise<void> {
+  driving.release(session.atTheWheel);
+  await session.chase(tape, build);
+  tower.refreshBuilds();
+  waiting = race;
+  follow(race ? 0 : 1);
+  useCamera(race ? "chase" : "tv");
+}
+
 /** A driving key was touched while something else was going on. */
 function takeTheWheel(): void {
   select("drive");
+  // The hands are on the wheel from the first tick, or the lap would not count as driven by a person.
+  driving.apply(session.atTheWheel, 0);
   waiting = false;
   showSheet(false);
 }
@@ -486,7 +569,7 @@ function direct(): Direction | null {
 
 function captionFor(direction: Direction | null): string {
   if (direction) return direction.caption;
-  if (waiting) return "Press an arrow key and drive.";
+  if (waiting) return `${session.chased ? `Beat ${lapTime(session.chased.time)}. ` : ""}Press an arrow key and drive.`;
   if (session.finished) return `${session.results.map(capitalised).join(". ")}.`;
   if (session.paused) return "Paused";
   return stranded() ? "R puts you back. Backspace rewinds." : "";
@@ -570,3 +653,5 @@ requestAnimationFrame(frame);
 for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
 building = false;
 document.body.classList.remove("loading");
+window.addEventListener("hashchange", openLink);
+openLink();

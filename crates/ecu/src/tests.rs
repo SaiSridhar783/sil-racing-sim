@@ -449,6 +449,41 @@ fn dash_frame_lost_is_reported_and_nothing_else() {
     assert_eq!((car.status.mode, car.torque().ign_cut), (0, 0.0));
 }
 
+// ---- Reasons ------------------------------------------------------------------------------
+
+#[test]
+fn it_can_say_why_it_does_what_it_does() {
+    let mut car = TestCar::at_full_throttle();
+    let why = car.ecu.reasons();
+    assert_eq!(
+        (why.torque, why.speed),
+        (Reason::PedalRules, Reason::FrontWheels)
+    );
+    assert_eq!(why.brake, [Reason::PedalDecides; 4]);
+
+    car.pedals(0.0, 0.0);
+    car.brake();
+    car.rim[0] = 0.6;
+    car.rim[2] = 0.95;
+    car.run(300);
+    let why = car.ecu.reasons();
+    assert_eq!(why.brake[0], Reason::WheelTooSlow);
+    assert_eq!(why.speed, Reason::Accelerometer);
+    assert!((why.slip[0] + 0.4).abs() < 0.03 && why.limit_bar[0] < 10.0);
+    assert!((why.car_speed - car.speed).abs() < 1.0);
+
+    car.sensor[1] = Some(0.0);
+    car.run(100);
+    let why = car.ecu.reasons();
+    assert_eq!(
+        (why.sensor[1], why.brake[1]),
+        (Reason::SensorDead, Reason::FollowsOtherFront)
+    );
+    car.sensor[0] = Some(0.0);
+    car.run(100);
+    assert_eq!(car.ecu.reasons().brake, [Reason::TooFewWheels; 4]);
+}
+
 // ---- Engine coding -------------------------------------------------------------------------
 
 /// Third gear at 36 m/s: 6686 rpm for the calibrated engine and 5349 for the V8.

@@ -519,6 +519,18 @@ The lap counter counts crossings of the start line; `best_lap` takes valid laps 
 Written; read it. `openFirmware` checks a dropped file, `Sim` is one car, `Bus` injects faults. A trap in the firmware sets `Sim.crash` and the car
 carries on with its actuators in their safe state.
 
+**A recorded lap** (`tape.ts`) is what a person wrote to the car, not what the car did: `Sim.written` leads back to every value since the reset, and a saved moment keeps its place in that chain. `tapeOf` takes the
+run so far, `repeater` writes it into another car tick by tick, `driveAgain` proves the time: a fresh car has to come out at the same lap time to the last bit, after one lap inside the white lines.
+
+- Only `LIVE` can be written on the way (steering, pedals, paddles, back on the road, the two dials) and only `SETUP` chosen at the start (circuit, engine, dials), each within its range, so a lap from a stranger cannot
+  change the grip. Everything else starts as in the driving scene, 150 m before the line at 45 m/s.
+- Steering and pedals come in steps of 1/256, 0.09 degrees at the road wheels.
+- Packed: one byte for the format, then deflated ticks and changes per parameter. At most 32,768 bytes and 300,000 ticks. A lap of 1:42 driven with two arrow keys takes 2,226 bytes, 2,973 characters as a link; at 144
+  frames a second 3,002 bytes.
+- The time depends on the firmware too, so its fingerprint goes along. No version is compared: a lap from another version of the car comes out with another time and is refused.
+
+What it proves: this car can do this time with these inputs. Not that a person did it in one go.
+
 ## 8. Bench (`src/bench`)
 
 `scenario.ts` defines `Run`, `Scenario`, `Check`, `Player` and `play`; the bench and the pit wall both use it.
@@ -538,7 +550,7 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 | ABS-4 Lets go when grip drops, takes it all back when it returns | 200 km/h. A mu 0.3 from x 141 to 161 m (30 m after the pedal); B all dry; C mu 0.05 from 141 to 143 m; D quarter pedal, mu 0.15 from 121 to 181 m | A, D lock <= 100 ms; A sum of abs(fx) >= 0.9 sum of f_max within 200 ms of the rear axle leaving the patch; distance C - B <= 6.5 m | R13-H 5.3.2, 5.3.3; 200 ms costs 4 m, one car length; 2 m without grip plus 100 ms at 45 m/s is 6.5 m |
 | ABS-5 Can brake while cornering | R 80 m, 28 m/s (1.0 g). A ABS 5; B ABS 0 (control) | A abs(line_error) <= 0.78 m; sideslip <= 8 deg above 15 km/h; lock <= 100 ms; grip used >= 0.75. B line_error > 0.78 m | 3.5 m lane, 1.95 m car (R13-H 5.3.6); rear tyres peak at 6 deg; R13-H 5.2.1 |
 | REF-1 Knows its speed while wheels slip | A 200 km/h dry, fault_ax_bias +0.5, pedal at 5 s; B wet, -0.5; C full throttle, wet, TC 0, from 10 m/s, 2.5 s; D steady R 30 m at 15 m/s | max abs(ecu_v_ref - vx): A, B above 15 km/h and C <= 1.0 m/s; D <= 0.10 m/s | 0.24 Status latency + 0.45 pitch (8 mrad/g) + 0.3 residual offset. The seeded bias alone gives 0.15 and can never fail. A wrong yaw sign gives 0.16 in D |
-| TRC-1 Launches better than spinning wheels, wet | grip 0.6. A button held, released at 2 s with full throttle; B the same with TC 0 (shown, not judged) | A 100 km/h within 5.05 s of release; creep while armed <= 0.05 m | 1.2 x 4.21 s, the sprint with the rear tyres at their peak throughout |
+| TRC-1 Launches better than spinning wheels, wet | grip 0.6. A button held, released at 2 s with full throttle; B the same with TC 0 (shown, not judged); C foot off at 1.5 s, button released at 1.6 s | A 100 km/h within 5.05 s of release; creep while armed <= 0.05 m; C creep <= 0.05 m in 4 s | 1.2 x 4.21 s, the sprint with the rear tyres at their peak throughout |
 | TRC-2 Full throttle out of a wet hairpin does not spin the car | grip 0.6, R 30 m, 10 m/s, full throttle from 1 to 3 s. A TC 5; B TC 0 (control) | A sideslip <= 8 deg, gains >= 2 m/s; B sideslip >= 30 deg | must be wet: dry, the engine cannot overpower the tyres; the gain stops a firmware that cuts everything |
 | TRC-3 Contains wheelspin on a wet patch and gives the torque back | 15 m/s, full throttle from 0.2 s, mu 0.4 from x 30 to 60 m. A TC 5; B TC 0 (control) | A rear slip > 0.24 for <= 150 ms; within 400 ms of leaving it plate > 0.9 and torque > 350 N m; ecu_tc_cut reaches 0.1. B slip > 0.24 for >= 300 ms | 0.24 is twice the slip of peak grip |
 | SHF-1 One gear per pull, a blip on the way down | A 20 m/s, full throttle, in_up held 0.5 to 1.0 s; B 36 m/s in third, 35 % pedal at 1.0 s, one down pull at 1.1 s; C 150 km/h, launch button 0.7 to 1.2 s | A exactly one gear, <= 120 ms without drive, rpm gain in the shift <= 200; B rear slip >= -0.12, ends in second; C clutch >= 0.99 | 0.12 is the slip of peak grip; uncut, 45 ms of neutral adds 1700 rpm; launch is armed at standstill only |
@@ -655,6 +667,11 @@ out. Taking a part out is the answer.
 steering on the straight. `quantities.ts` lists them. `Trail` keeps 28 channels for each of the last 2048 m, engine torque as its mean over a metre. The charts show 1500 m for speed and gap, 600 m for the others
 and 250 m on the pad, where their scales follow the data.
 
+**Sharing a lap.** The first lap after a start in Drive, inside the white lines and steered by a person all the way, is packed, unpacked and driven again in a worker; only then the Drive sheet offers it as a link
+(`#lap=...`, which never reaches a server) or a file. A lap that comes in, by link, file or drop, is checked in the same way before anybody can race it. Car B then repeats it as a silent outline
+(`Session.chase`, `Stage.ghost` = 1), with the firmware, engine and dials it was driven with; both cars can be rewound, and the ghost stays on its lap. Rewinds and slow motion are allowed and written on the lap.
+`bun run lap <file or link>` makes the same check on the command line.
+
 **Modes.** *Watch*: two builds or two dial settings race. *Drive*: take over car A. *Break*: faults on car B; car A stays healthy as the reference. *Prove*: run
 the bench in the page, in web workers on half of the processor's threads, and watch a scenario on the pad (ABS-1 to 5, TRC-1 to 3, WSS-1, BRK-1, LAP-1, LAP-2; the rest show a result line). *Bring your
 own*: each build name in the timing tower is a button that opens a file picker and accepts a dropped `.wasm`.
@@ -743,12 +760,12 @@ drive, R puts the car back (`in_recover`), C changes camera, 1/2 and 3/4 turn th
 key = left - right
 rate = key is 0 or opposes turn ? 7 : 3.5 (1 - 0.5 clamp((v - 20) / 50, 0, 1))
 turn += clamp(key - turn, -rate dt, rate dt)
-limit = min(0.42, 0.053 + 39.7 / v²)   // 8.7 deg at 72 km/h, 3.9 at 180, 3.5 at 250
-drift = v > 3 ? atan2(vy + 1.463 yaw_rate, vx) : 0
-in_steer = clamp((turn limit + sign(drift) max(0, |drift| - 0.06)) / 0.42, -1, 1)
+limit = min(0.42, 0.045 + 39.7 / v²)   // 8.3 deg at 72 km/h, 3.5 at 180, 3.0 at 250
+drift = v > 3 ? atan2(vy + 1.463 yaw_rate, vx) + 0.2 (ay / v - yaw_rate) : 0   // expected 0.2 s ahead
+in_steer = clamp((turn limit + sign(drift) 2 max(0, |drift| - 0.03)) / 0.42, -1, 1)
 ```
 
-Throttle and brake keys ramp from 0 to 1 in 0.10 and 0.12 s. There is no other assist: the firmware is the assist. On a gamepad the squared left stick replaces `turn` and the triggers are the pedals.
+All three go to the car in steps of 1/256. Throttle and brake keys ramp from 0 to 1 in 0.10 and 0.12 s. There is no other assist: the firmware is the assist. On a gamepad the squared left stick replaces `turn` and the triggers are the pedals.
 
 **Layout**, CSS pixels:
 

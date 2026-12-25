@@ -15,6 +15,8 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 - **Watch.** Both cars start together. The orange one has its electronics off and locks its wheels at turn 1.
 - **Drive.** Arrow keys or a gamepad. `1`/`2` turn traction control, `3`/`4` turn ABS. Spin with both at 0, turn them up, press
   Backspace to go back 5 seconds, and take the same corner again.
+- **Send your lap.** The first clean lap after a start becomes a link or a small file. Whoever opens it races your ghost. The page drives every lap again before it counts, so the time
+  is what this car really did with those inputs; a lap of 1:42 takes about 2 kB.
 - **Break.** Unplug a sensor or damage the CAN bus while the car is running and see what the firmware makes of it.
 - **Prove.** Run every requirement in the page, in web workers beside the race, and watch the runs.
 - **Mystery.** Something on the orange car breaks while it drives, and nobody tells you what. Compare it with its healthy twin on the charts, test
@@ -30,6 +32,7 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 | `bun run sil` | 37 requirement scenarios: braking, traction, gears, seven engines, lost and damaged messages, dead and loose sensors, worn brakes, a slipping clutch, a dead cylinder, restarts at speed, whole laps |
 | `bun run mutate` | plants 26 realistic bugs in the firmware, one at a time; the bench catches all 26 |
 | `bun run tune` | breeds faster calibrations that must still pass every requirement. In eight minutes it found 0.02 s a lap, so the hand-set values stay |
+| `bun run lap file.lap` | drives a recorded lap again: same time to the last bit, inside the track, steered by hand |
 | `bun run check` | build, types, format, lint, unit tests and the bench, side by side |
 
 Every limit states where it comes from: a braking regulation, a Formula SAE rule, or the physics of the car. The same run gives the same

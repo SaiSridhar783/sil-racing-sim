@@ -3,6 +3,7 @@
 import { Bus, type BusFault, type BusFrame } from "./bus.ts";
 import type { Build } from "./firmware.ts";
 import { CHANNELS, PARAMS, TRACK_FIELDS, type Channel, type Param, type TrackField } from "./names.gen.ts";
+import { REASONS_BYTES, REASONS_LAYOUT } from "./reasons.gen.ts";
 
 interface RigModule {
   memory: WebAssembly.Memory;
@@ -24,11 +25,21 @@ interface EcuModule {
   ecu_init(): void;
   ecu_can_rx(id: number, lo: number, hi: number): void;
   ecu_tick(): void;
+  /** Address of a table that says why the last tick did what it did. */
+  ecu_reasons?(): number;
 }
 
 export interface Setup {
   params?: Readonly<Partial<Record<Param, number>>>;
   faults?: readonly BusFault[];
+}
+
+/** A value written during a run, and the one written before it. */
+export interface Written {
+  tick: number;
+  param: Param;
+  value: number;
+  before: Written | null;
 }
 
 export interface TrackTable {
@@ -55,6 +66,10 @@ export class Sim {
   /** `major.minor.patch` as the firmware reports it. */
   readonly version: string;
   track!: TrackTable;
+  /** What the run began with. */
+  setup: Setup = {};
+  /** The newest value written since the reset. It leads to all the others, so a saved moment needs only this one. */
+  written: Written | null = null;
 
   private readonly defaults: Float64Array;
   private params!: Float64Array;
@@ -102,6 +117,8 @@ export class Sim {
     this.words = new Int32Array(this.channels.buffer, this.channels.byteOffset, CHANNELS.length * 2);
     this.track = this.readTrack();
 
+    this.setup = { params, faults };
+    this.written = null;
     this.tick = 0;
     this.hash = 0x811c9dc5;
     this.rebootEcu(0);
@@ -115,9 +132,9 @@ export class Sim {
   }
 
   save() {
-    const { tick, crash, ecuStartsAt, ecuRunning, hash } = this;
+    const { tick, crash, written, ecuStartsAt, ecuRunning, hash } = this;
     const memories = this.memories().map((memory) => new Uint8Array(memory.buffer).slice());
-    return { tick, crash, ecuStartsAt, ecuRunning, hash, memories, bus: this.bus.save() };
+    return { tick, crash, written, ecuStartsAt, ecuRunning, hash, memories, bus: this.bus.save() };
   }
 
   /** Back to a saved moment, parameters included. Only for the run it was saved in: `reset` starts a new one. */
@@ -144,12 +161,27 @@ export class Sim {
   }
 
   set(param: Param, value: number): void {
-    this.params[PARAM_INDEX[param]] = value;
+    const index = PARAM_INDEX[param];
+    if (Object.is(this.params[index], value)) return;
+    this.params[index] = value;
+    this.written = { tick: this.tick, param, value, before: this.written };
   }
 
   /** Hash of every channel of every tick so far. */
   fingerprint(): string {
     return (this.hash >>> 0).toString(16).padStart(8, "0");
+  }
+
+  /** Why the firmware did what it did in its last tick. Null without power, after a crash, and from a firmware that does not say. */
+  reasons(): DataView | null {
+    const { memory, ecu_reasons } = this.ecu;
+    if (!this.ecuRunning || this.crash !== null || !memory || !ecu_reasons) return null;
+    try {
+      const table = new DataView(memory.buffer, ecu_reasons(), REASONS_BYTES);
+      return table.getUint32(0, true) === REASONS_LAYOUT ? table : null;
+    } catch {
+      return null; // A dropped file may export anything under this name.
+    }
   }
 
   private stepEcu(frames: BusFrame[]): void {

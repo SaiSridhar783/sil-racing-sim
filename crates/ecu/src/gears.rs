@@ -1,6 +1,7 @@
 //! Gear changes: one gear per paddle pull, matched to the road on the way down.
 use crate::cal;
 use crate::coding::EngineData;
+use crate::reasons::Reason;
 use crate::torque::Limit;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +24,9 @@ pub struct Gears {
     up_was_pulled: bool,
     down_was_pulled: bool,
     refused_ms: u32,
+    /// Engine speed the last downshift asked for would have given.
+    pub asked_rpm: f32,
+    pub why: Reason,
 }
 
 impl Gears {
@@ -34,6 +38,8 @@ impl Gears {
             up_was_pulled: true,
             down_was_pulled: true,
             refused_ms: 0,
+            asked_rpm: 0.0,
+            why: Reason::Nothing,
         }
     }
 
@@ -57,9 +63,13 @@ impl Gears {
         self.up_was_pulled = up;
         self.down_was_pulled = down;
         self.refused_ms = self.refused_ms.saturating_sub(cal::MEDIUM_MS);
+        if self.phase == Phase::Settled && self.refused_ms == 0 {
+            self.why = Reason::Nothing;
+        }
 
         let Some(engaged) = engaged else {
             self.phase = Phase::Settled;
+            self.why = Reason::GearboxSilent;
             return;
         };
         if self.target == 0 {
@@ -93,10 +103,13 @@ impl Gears {
         let by_road = engine.matching_rpm(speed, lower);
         // Under braking this reads low, but it is all there is when the wheel speeds are gone.
         let by_engine = rpm * engine.overall_ratio(lower) / engine.overall_ratio(self.target);
-        if by_road.max(by_engine) > engine.rev_limit - cal::DOWNSHIFT_MARGIN_RPM {
+        self.asked_rpm = by_road.max(by_engine);
+        if self.asked_rpm > engine.rev_limit - cal::DOWNSHIFT_MARGIN_RPM {
             self.refused_ms = cal::REFUSED_CODE_MS;
+            self.why = Reason::WouldOverRev;
         } else {
             self.phase = Phase::FillingForBlip { ms: 0 };
+            self.why = Reason::ShiftsDown;
         }
     }
 
@@ -118,12 +131,14 @@ impl Gears {
     }
 
     pub fn limit(&self, speed: f32, rpm: f32, engine: &EngineData) -> Limit {
-        let cut = match self.phase {
-            Phase::Settled => false,
-            Phase::Up | Phase::FillingForBlip { .. } => true,
-            Phase::Down => rpm > engine.matching_rpm(speed, self.target),
-        };
-        if cut { Limit::cut(1.0) } else { Limit::NONE }
+        match self.phase {
+            Phase::Up => Limit::cut(1.0, Reason::Upshift),
+            Phase::FillingForBlip { .. } => Limit::cut(1.0, Reason::IntakeFilling),
+            Phase::Down if rpm > engine.matching_rpm(speed, self.target) => {
+                Limit::cut(1.0, Reason::EngineFastEnough)
+            }
+            Phase::Settled | Phase::Down => Limit::NONE,
+        }
     }
 }
 
@@ -168,7 +183,8 @@ mod tests {
             gears.step(true, false, Some(2), 20.0, 5000.0, &ENGINE);
         }
         assert_eq!(gears.target(), Some(3));
-        assert_eq!(gears.limit(20.0, 5000.0, &ENGINE), Limit::cut(1.0));
+        let shifting = Limit::cut(1.0, Reason::Upshift);
+        assert_eq!(gears.limit(20.0, 5000.0, &ENGINE), shifting);
         gears.step(true, false, Some(3), 20.0, 4000.0, &ENGINE);
         assert_eq!(gears.limit(20.0, 4000.0, &ENGINE), Limit::NONE);
     }
@@ -197,7 +213,9 @@ mod tests {
         let mut gears = gears_in(3);
         pull_down(&mut gears, 3, 30.0);
         assert_eq!((gears.target(), gears.demand(0.0)), (Some(3), 1.0));
-        assert_eq!(gears.limit(30.0, 5000.0, &ENGINE), Limit::cut(1.0));
+        let filling = Limit::cut(1.0, Reason::IntakeFilling);
+        assert_eq!(gears.limit(30.0, 5000.0, &ENGINE), filling);
+        assert_eq!(gears.why, Reason::ShiftsDown);
         for _ in 0..10 {
             gears.step(false, false, Some(3), 30.0, 5000.0, &ENGINE);
         }
@@ -206,7 +224,7 @@ mod tests {
         assert_eq!(gears.limit(30.0, matching - 100.0, &ENGINE), Limit::NONE);
         assert_eq!(
             gears.limit(30.0, matching + 100.0, &ENGINE),
-            Limit::cut(1.0)
+            Limit::cut(1.0, Reason::EngineFastEnough)
         );
         gears.step(false, false, Some(2), 30.0, matching, &ENGINE);
         assert_eq!(gears.demand(0.0), 0.0);
@@ -222,6 +240,8 @@ mod tests {
         let mut gears = gears_in(5);
         pull_down(&mut gears, 5, 59.4);
         assert!(!gears.is_shifting() && gears.refused());
+        assert_eq!(gears.why, Reason::WouldOverRev);
+        assert!((gears.asked_rpm - 8955.0).abs() < 10.0);
     }
 
     #[test]

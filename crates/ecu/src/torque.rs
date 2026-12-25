@@ -1,27 +1,32 @@
 //! Engine torque: a model of what the engine makes, and the one place where torque requests are arbitrated.
 use crate::cal;
 use crate::coding::EngineData;
+use crate::reasons::Reason;
 
 /// An upper limit on engine torque through the slow path, the plate, and the fast one, ignition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limit {
     pub plate: f32,
     pub ignition_cut: f32,
+    pub why: Reason,
 }
 
 impl Limit {
     pub const NONE: Self = Self {
         plate: 1.0,
         ignition_cut: 0.0,
+        why: Reason::Nothing,
     };
     pub const NO_TORQUE: Self = Self {
         plate: 0.0,
         ignition_cut: 1.0,
+        why: Reason::Nothing,
     };
 
-    pub fn cut(ignition_cut: f32) -> Self {
+    pub fn cut(ignition_cut: f32, why: Reason) -> Self {
         Self {
             ignition_cut,
+            why,
             ..Self::NONE
         }
     }
@@ -30,19 +35,29 @@ impl Limit {
 /// The lowest limit wins. `demand` is the plate opening the driver, or a blip, asks for.
 pub fn arbitrate(demand: f32, limits: [Limit; 4], engine: &Engine, rpm: f32) -> Limit {
     let lowest = limits.into_iter().fold(
-        Limit::cut(rev_limiter(rpm, engine.data.rev_limit)),
+        Limit::cut(rev_limiter(rpm, engine.data.rev_limit), Reason::RevLimit),
         |a, b| Limit {
             plate: a.plate.min(b.plate),
             ignition_cut: a.ignition_cut.max(b.ignition_cut),
+            why: if b.ignition_cut > a.ignition_cut || b.plate < a.plate {
+                b.why
+            } else {
+                a.why
+            },
         },
     );
     let plate = demand.min(lowest.plate).clamp(0.0, 1.0);
+    let excess = engine.excess_flow_cut(plate);
     Limit {
         plate,
-        ignition_cut: lowest
-            .ignition_cut
-            .max(engine.excess_flow_cut(plate))
-            .min(1.0),
+        ignition_cut: lowest.ignition_cut.max(excess).min(1.0),
+        why: if excess > lowest.ignition_cut {
+            Reason::IntakeStillFull
+        } else if lowest.ignition_cut > 0.0 || lowest.plate < demand {
+            lowest.why
+        } else {
+            Reason::PedalRules
+        },
     }
 }
 
@@ -123,7 +138,8 @@ mod tests {
             decide(0.7, Limit::NONE, 6000.0),
             Limit {
                 plate: 0.7,
-                ignition_cut: 0.0
+                ignition_cut: 0.0,
+                why: Reason::PedalRules,
             }
         );
     }
@@ -131,12 +147,13 @@ mod tests {
     #[test]
     fn the_lowest_limit_wins() {
         let limits = [
-            Limit::cut(0.3),
+            Limit::cut(0.3, Reason::WheelsSpin),
             Limit {
                 plate: 0.5,
                 ignition_cut: 0.0,
+                why: Reason::EngineUnseen,
             },
-            Limit::cut(0.9),
+            Limit::cut(0.9, Reason::Upshift),
             Limit::NONE,
         ];
         let result = arbitrate(1.0, limits, &running_at(0.5), 6000.0);
@@ -144,9 +161,11 @@ mod tests {
             result,
             Limit {
                 plate: 0.5,
-                ignition_cut: 0.9
+                ignition_cut: 0.9,
+                why: Reason::Upshift,
             }
         );
+        // The engine still sucks air, but the ignition is off already.
         assert_eq!(decide(1.0, Limit::NO_TORQUE, 6000.0), Limit::NO_TORQUE);
     }
 
@@ -165,6 +184,7 @@ mod tests {
         let engine = running_at(1.0);
         let result = arbitrate(0.0, [Limit::NONE; 4], &engine, 6000.0);
         assert!(engine.torque(6000.0, result.ignition_cut) < 0.0);
+        assert_eq!(result.why, Reason::IntakeStillFull);
     }
 
     #[test]

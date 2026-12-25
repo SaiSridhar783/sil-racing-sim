@@ -102,6 +102,31 @@ describe("sim", () => {
     expect(sim.fingerprint()).not.toBe(first);
   });
 
+  test("remembers every value written since the reset, and forgets those of an abandoned stretch", async () => {
+    const setup = { params: { start_speed: 30, engine: 1 }, faults: [] };
+    const sim = await Sim.create({ rig, ecu, ...setup });
+    const written = () => {
+      const list = [];
+      for (let write = sim.written; write; write = write.before) list.unshift([write.tick, write.param, write.value]);
+      return list;
+    };
+    expect(sim.setup).toEqual(setup);
+    sim.set("in_steer", NaN); // It is NaN already.
+    sim.set("in_brake", 1);
+    sim.step(5);
+    sim.set("in_brake", 1);
+    const moment = sim.save();
+    sim.set("in_brake", 0.5);
+    sim.step(5);
+    sim.restore(moment);
+    sim.set("in_brake", NaN);
+    sim.set("in_brake", 0);
+    expect(written()).toEqual([[0, "in_brake", 1], [5, "in_brake", NaN], [5, "in_brake", 0]]);
+    sim.reset();
+    expect(written()).toEqual([]);
+    expect(sim.setup).toEqual({ params: {}, faults: [] });
+  });
+
   test("parameters stay live after rig_init has grown the memory", async () => {
     const sim = await Sim.create({ rig, ecu, params: { start_speed: 30, start_s: 100 } });
     sim.set("in_brake", 1);

@@ -6,7 +6,7 @@ import { atLeast, atMost, band, KMH, NO_PADDLES, pad, PEDAL, requirement, stop, 
 import type { Log, Scenario } from "./scenario.ts";
 
 /** Index = value of the rig parameter `engine`; 0 is the flat-six of all other scenarios. */
-const NAMES = ["Flat-six", "V6", "V8", "V10", "V12", "Straight-six", "Inline-four"];
+export const NAMES = ["Flat-six", "V6", "V8", "V10", "V12", "Straight-six", "Inline-four"];
 const [V8, INLINE_FOUR] = [2, 6];
 const withEachEngine = (run: (engine: number, name: string) => Drive) => NAMES.slice(1).map((name, i) => run(i + 1, name));
 

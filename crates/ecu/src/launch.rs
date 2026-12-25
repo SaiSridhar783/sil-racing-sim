@@ -1,6 +1,7 @@
 //! Clutch and launch control.
 use crate::cal;
 use crate::coding::EngineData;
+use crate::reasons::Reason;
 use crate::torque::{Engine, Limit};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,11 +20,16 @@ enum Phase {
 
 pub struct Launch {
     phase: Phase,
+    /// Why the clutch is not simply closed.
+    pub why: Reason,
 }
 
 impl Launch {
     pub const fn new() -> Self {
-        Self { phase: Phase::Idle }
+        Self {
+            phase: Phase::Idle,
+            why: Reason::Nothing,
+        }
     }
 
     /// Every medium task.
@@ -54,9 +60,13 @@ impl Launch {
                 let error = rpm - engine.data.launch_rpm;
                 Limit::cut(
                     (engine.cut_for(0.0, rpm) + cal::LAUNCH_HOLD_GAIN * error).clamp(0.0, 1.0),
+                    Reason::LaunchHold,
                 )
             }
-            Phase::Cancelled => Limit::NO_TORQUE,
+            Phase::Cancelled => Limit {
+                why: Reason::LaunchCalledOff,
+                ..Limit::NO_TORQUE
+            },
             _ => Limit::NONE,
         }
     }
@@ -77,13 +87,28 @@ impl Launch {
             Phase::Dumping { ms } if ms as f32 >= cal::CLUTCH_DUMP_MS => self.phase = Phase::Idle,
             _ => {}
         }
+        self.why = Reason::Nothing;
         match self.phase {
-            Phase::Idle => engagement(rpm),
+            Phase::Idle => {
+                let engaged = engagement(rpm);
+                if engaged < 1.0 {
+                    self.why = Reason::AntiStall;
+                }
+                engaged
+            }
             Phase::Armed | Phase::Cancelled => 0.0,
-            Phase::Dumping { ms } => ms as f32 / cal::CLUTCH_DUMP_MS,
+            Phase::Dumping { ms } => {
+                self.why = Reason::ClutchDropped;
+                ms as f32 / cal::CLUTCH_DUMP_MS
+            }
             Phase::Slipping => {
                 let torque = engine_nm + cal::LAUNCH_CLUTCH_GAIN * (rpm - engine.launch_rpm);
                 let blind = rear_speed < cal::LAUNCH_BLIND_SPEED;
+                self.why = if blind {
+                    Reason::LaunchBlind
+                } else {
+                    Reason::LaunchSlips
+                };
                 let most = if blind {
                     engine.launch_blind_nm
                 } else {
@@ -177,7 +202,11 @@ mod tests {
     fn a_launch_called_off_does_not_drop_the_clutch_on_a_fast_engine() {
         let mut launch = armed();
         launch.step(false, 0.0, 0.0, 5);
-        assert_eq!(launch.limit(&Engine::new(), 6500.0), Limit::NO_TORQUE);
+        let called_off = Limit {
+            why: Reason::LaunchCalledOff,
+            ..Limit::NO_TORQUE
+        };
+        assert_eq!(launch.limit(&Engine::new(), 6500.0), called_off);
         assert_eq!(launch.clutch(&ENGINE, 6500.0, 0.0, 0.0, 0.0), 0.0);
         assert_eq!(launch.clutch(&ENGINE, 1400.0, 0.0, 0.0, 0.0), 0.0);
         assert_eq!(launch.limit(&Engine::new(), 1400.0), Limit::NONE);

@@ -5,6 +5,7 @@ import { flawOf } from "./builds.ts";
 import { nearestCorner, type Corner } from "./circuit.ts";
 import { dialSliders } from "./dials.ts";
 import { find, make, write } from "./dom.ts";
+import { lapTime } from "./laps.ts";
 import type { CarIndex, Session } from "./session.ts";
 import { ENGINES } from "./teardown/engines.ts";
 import { isOffRoad } from "./words.ts";
@@ -17,6 +18,8 @@ export interface TowerActions {
   follow(car: CarIndex): void;
   install(car: CarIndex, build: Build): void;
   open(car: CarIndex, file: File): void;
+  /** A recorded lap may be dropped anywhere. */
+  openLap(file: File): void;
 }
 
 export class Tower {
@@ -113,6 +116,7 @@ export class Tower {
   private nameOf(car: CarIndex): string {
     const { scenario } = this.session;
     if (scenario) return capitalised(scenario.runs[car].label);
+    if (car === 1 && this.session.chased) return `Ghost ${lapTime(this.session.chased.time)}`;
     const build = this.session.buildOf(car);
     if (build === this.builds[0] && this.session.electronicsOff(car)) return "Electronics off";
     return `${build.name} ${this.session.cars[car].sim.version}`;
@@ -166,7 +170,8 @@ export class Tower {
       end();
       const car = target(event);
       const file = event.dataTransfer?.files[0];
-      if (file && car !== null) this.actions.open(car, file);
+      if (file?.name.endsWith(".lap")) this.actions.openLap(file);
+      else if (file && car !== null) this.actions.open(car, file);
     });
   }
 }

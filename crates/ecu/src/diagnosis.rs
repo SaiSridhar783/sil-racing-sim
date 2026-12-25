@@ -4,6 +4,7 @@ use crate::cal;
 use crate::comms::Receivers;
 use crate::launch::engagement;
 use crate::misfire::Misfire;
+use crate::reasons::Reason;
 use crate::torque::Limit;
 use crate::wheels::{Trust, Turn, Wheels};
 use bus::{Driver, dtc};
@@ -134,6 +135,11 @@ impl Diagnosis {
         self.plate_ms >= cal::DISAGREEMENT_MS
     }
 
+    /// What is wrong with a wheel-speed sensor.
+    pub fn sensor_why(&self) -> [Reason; 4] {
+        core::array::from_fn(|i| self.sensors[i].why)
+    }
+
     /// Slip can only be controlled with at least three wheels in view.
     pub fn slip_control_possible(&self, rx: &Receivers) -> bool {
         !rx.wheel_speeds.is_lost() && self.sensors.iter().filter(|s| s.faulty).count() < 2
@@ -141,15 +147,22 @@ impl Diagnosis {
 
     /// What the engine may still do. `rpm` is the best available engine speed.
     pub fn engine_limit(&self, rx: &Receivers, rpm: f32) -> Limit {
-        if rx.driver.is_lost() || self.pedals_disagree {
-            Limit::NO_TORQUE
+        let no_torque = |why| Limit {
+            why,
+            ..Limit::NO_TORQUE
+        };
+        if rx.driver.is_lost() {
+            no_torque(Reason::PedalsLost)
+        } else if self.pedals_disagree {
+            no_torque(Reason::PedalsDisagree)
         } else if self.plate_stuck() {
-            Limit::cut(1.0)
+            Limit::cut(1.0, Reason::ThrottleJammed)
         } else if rx.powertrain.is_lost() {
             // Engine speed is known through a closed clutch only; with an open one nothing would limit it.
             Limit {
                 plate: cal::BLIND_ENGINE_PLATE * engagement(rpm),
                 ignition_cut: 0.0,
+                why: Reason::EngineUnseen,
             }
         } else {
             Limit::NONE
@@ -217,6 +230,7 @@ struct SensorCheck {
     car_change: f32,
     release_ms: u32,
     plausible_ms: u32,
+    why: Reason,
 }
 
 impl SensorCheck {
@@ -230,6 +244,7 @@ impl SensorCheck {
         car_change: 0.0,
         release_ms: 0,
         plausible_ms: 0,
+        why: Reason::Nothing,
     };
 
     /// `partner` is the reading of the other wheel on the axle, `implied` the car speed this one stands for.
@@ -248,6 +263,7 @@ impl SensorCheck {
             *self = Self {
                 reading: self.reading,
                 faulty: self.faulty,
+                why: self.why,
                 ..Self::NEW
             };
             return;
@@ -279,8 +295,22 @@ impl SensorCheck {
         if dead || erratic || frozen {
             self.faulty = true;
             self.plausible_ms = 0;
+            self.why = if dead {
+                Reason::SensorDead
+            } else if frozen {
+                Reason::SensorFrozen
+            } else {
+                Reason::SensorErratic
+            };
         } else {
             self.recover(implied, car, elapsed_ms);
+            if !self.faulty {
+                self.why = if self.impossible {
+                    Reason::SensorInDoubt
+                } else {
+                    Reason::Nothing
+                };
+            }
         }
     }
 

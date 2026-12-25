@@ -3,6 +3,7 @@
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { openBuild, openFirmware } from "../host/firmware.ts";
+import { DECISIONS, REASON } from "../host/reasons.gen.ts";
 import { Sim } from "../host/sim.ts";
 import { passed, play, type Check, type Scenario } from "./scenario.ts";
 import { SCENARIOS } from "./scenarios.ts";
@@ -36,6 +37,13 @@ const ecu = await openFirmware(basename(ecuFile), await Bun.file(ecuFile).arrayB
 const sim = await Sim.create({ rig, ecu });
 console.log(`${ecu.name} ${sim.version} (${ecu.sha}) on rig ${rig.sha}\n`);
 
+/** Decisions the firmware has taken so far, by the number of their reason. */
+const taken = new Set<number>();
+function noteDecisions(): void {
+  const table = sim.reasons();
+  if (table) for (let i = 0; i < DECISIONS.length; i++) taken.add(table.getUint8(4 + i));
+}
+
 const titleWidth = Math.max(...SCENARIOS.map((s) => s.title.length));
 let simulated = 0;
 
@@ -45,7 +53,14 @@ function report(scenario: Scenario) {
   const checks = play(
     {
       ...scenario,
-      runs: scenario.runs.map((run) => ({ ...run, params: { seed, ...run.params } })),
+      runs: scenario.runs.map((run) => ({
+        ...run,
+        params: { seed, ...run.params },
+        script(sim, ms) {
+          noteDecisions();
+          run.script?.(sim, ms);
+        },
+      })),
       judge(logs) {
         simulated += logs.reduce((ms, log) => ms + log.ticks, 0) / 1000;
         fingerprints = logs.map((log) => log.fingerprint);
@@ -86,4 +101,11 @@ const changed = results.flatMap(({ id, fingerprints }) => {
   return fingerprints.flatMap((print, i) => (earlier[i] === undefined || earlier[i] === print ? [] : [`${id}, run ${i + 1}: behaves differently`]));
 });
 if (before) console.log(changed.length === 0 ? `Every run behaves as in ${values.same}` : changed.join("\n"));
-process.exit(failures === 0 && changed.length === 0 ? 0 : 1);
+
+/** Rules of the firmware that no scenario has seen at work. Known only after all of them, and from a firmware that gives reasons. */
+const untested = values.only === "" && taken.size > 0 ? REASON.filter((_, i) => i > 0 && !taken.has(i)) : null;
+if (untested) {
+  const all = REASON.length - 1;
+  console.log(`${all - untested.length} of ${all} decisions of the firmware taken${untested.length > 0 ? `, never ${untested.join(", ")}` : ""}`);
+}
+process.exit(failures === 0 && changed.length === 0 && !untested?.length ? 0 : 1);

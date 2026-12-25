@@ -30,13 +30,26 @@ export const powertrain: readonly Scenario[] = [
     id: "TRC-1",
     title: "Standing start, wet",
     requirement: "Launches close to what the tyres allow and does not creep before the start",
-    runs: [launch("launch and traction control", 5), launch("traction control off", 0)],
+    runs: [
+      launch("launch and traction control", 5), launch("traction control off", 0),
+      pad({
+        label: "foot off the throttle, then the button released",
+        params: { grip: WET, in_throttle: 1, in_launch: 1 },
+        seconds: 4,
+        driver(sim, ms) {
+          if (ms === 1500) sim.set("in_throttle", 0);
+          if (ms === 1600) sim.set("in_launch", 0);
+        },
+      }),
+    ],
     record: ["speed", "x"],
-    judge: ([on]) => [
+    judge: ([on, , off]) => [
       atMost("0 to 100 km/h", (on.ticks - LAUNCH) / 1000, 5.05, "s",
         "With the rear tyres at their best all the way it takes 4.21 s. A start may cost 20 % more; one with spinning wheels costs 25 %."),
       atMost("creep while the button is held", largest(on.x.map((x) => x - on.x[0]), 0, LAUNCH), 0.05, "m",
         "A car that moves before the lights go out has jumped the start."),
+      atMost("creep after a start that was called off", largest(off.x.map((x) => x - off.x[0])), 0.05, "m",
+        "A driver who gives up a start must not be pushed into the car in front."),
     ],
   }),
 

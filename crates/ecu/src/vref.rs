@@ -4,6 +4,7 @@
 //! accelerometer adds to the truth. On the brakes every wheel slips, so the reference integrates the corrected
 //! accelerometer and the wheels may only correct it in two ways that slip cannot fake.
 use crate::cal;
+use crate::reasons::Reason;
 use crate::signals::Signals;
 use crate::wheels::Wheels;
 
@@ -19,6 +20,8 @@ pub struct ReferenceSpeed {
     /// Of the front wheels. The engine can drag a rear wheel along at a steady slip, which looks like rolling.
     rolling: [RollingCheck; 2],
     standing_ms: u32,
+    /// Where the speed comes from.
+    pub why: Reason,
 }
 
 impl ReferenceSpeed {
@@ -32,6 +35,7 @@ impl ReferenceSpeed {
             lost_ms: 0,
             rolling: [RollingCheck::NEW; 2],
             standing_ms: 0,
+            why: Reason::Nothing,
         }
     }
 
@@ -63,6 +67,7 @@ impl ReferenceSpeed {
 
         self.acceleration = s.measured_ax.map_or(s.assumed_ax, |ax| ax - self.offset);
         if spinning_up || !self.started {
+            self.why = Reason::FastestWheel;
             if let Some(fastest) = fastest {
                 self.speed = fastest;
                 self.started = true;
@@ -78,9 +83,18 @@ impl ReferenceSpeed {
         }
         // Driven wheels never read low off the brakes, so the slower one replaces a missing front axle.
         let front = max([implied[0], implied[1]]).or(min(implied[2], implied[3]));
-        if self.since_braking_ms < cal::COAST_AFTER_RELEASE_MS {
+        let coasting = self.since_braking_ms < cal::COAST_AFTER_RELEASE_MS;
+        self.why = match (coasting || front.is_none(), s.measured_ax.is_some()) {
+            (false, _) => Reason::FrontWheels,
+            (true, true) => Reason::Accelerometer,
+            (true, false) => Reason::BrakePressure,
+        };
+        if coasting {
             self.climb(fastest);
             let rolling = self.rolling_wheels([implied[0], implied[1]], wheels, caliper_nm);
+            if rolling.is_some() {
+                self.why = Reason::WheelRolls;
+            }
             self.speed = rolling.unwrap_or(self.speed);
         } else {
             // A window must not reach back to the time before the brakes.
@@ -94,6 +108,7 @@ impl ReferenceSpeed {
             }
         }
         if self.is_standing(wheels) {
+            self.why = Reason::Standing;
             self.speed = 0.0;
         }
         self.speed = self.speed.max(0.0);
@@ -115,6 +130,7 @@ impl ReferenceSpeed {
         if self.lost_ms >= cal::OBSERVER_LOST_MS {
             // The offset learnt on the way here is as wrong as the speed.
             (self.speed, self.offset, self.lost_ms) = (front, 0.0, 0);
+            self.why = Reason::StartsAgain;
             return;
         }
         let error = error.clamp(-cal::OBSERVER_ERROR_LIMIT, cal::OBSERVER_ERROR_LIMIT);

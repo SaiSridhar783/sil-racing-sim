@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { Scenario } from "../bench/scenario.ts";
 import { type Build, openBuild } from "../host/firmware.ts";
-import type { Sim } from "../host/sim.ts";
+import { Sim } from "../host/sim.ts";
+import { ROLLING, type Tape, tapeOf } from "../host/tape.ts";
 import { Session } from "./session.ts";
 import { ENGINES } from "./teardown/engines.ts";
 
@@ -195,6 +196,69 @@ describe("a hidden fault", () => {
     session.resume();
     expect([session.scene, session.finished, session.canRewind]).toEqual(["mystery", false, true]);
     expect(state(session)).toEqual(before);
+  });
+});
+
+describe("a recorded lap", () => {
+  const SECONDS = 9;
+  /** Not a good drive, but one by hand: a new throttle, brake and steering angle now and then, and a turned dial. */
+  async function recorded(): Promise<{ tape: Tape; print: string }> {
+    const sim = await Sim.create({ rig, ecu, params: { ...ROLLING, engine: 2, dial_tc: 3, dial_abs: 0 } });
+    while (sim.tick < SECONDS * 1000) {
+      const beat = sim.tick / 250;
+      if (Number.isInteger(beat)) {
+        sim.set("in_steer", ((beat % 5) - 2) / 64);
+        sim.set("in_throttle", beat % 3 ? 1 : 0.5);
+        sim.set("in_brake", beat % 7 ? 0 : 0.25);
+      }
+      if (sim.tick === 4000) sim.set("dial_abs", 6);
+      sim.step();
+    }
+    return { tape: tapeOf(sim, ecu, { rewinds: 0, slow: false }), print: sim.fingerprint() };
+  }
+
+  test("is repeated by car B to the last bit, also after a rewind", async () => {
+    const { tape, print } = await recorded();
+    const session = await racing();
+    await session.chase(tape, ecu);
+    expect([session.chased, session.engineOf(0).id, session.dial(1, "dial_tc")]).toEqual([tape, "v8", 3]);
+    session.turnDial(1, "dial_abs", 11);
+    run(session, 7);
+    session.rewind(4);
+    expect(tickOf(session)).toBe(3000);
+    run(session, SECONDS - 3);
+    expect(session.cars[1].sim.fingerprint()).toBe(print);
+  });
+
+  test("stays with its scene, its engine and its firmware", async () => {
+    const { tape } = await recorded();
+    const session = await racing();
+    await session.chase(tape, ecu);
+    session.enter("race");
+    expect(session.chased).toBeNull();
+    session.enter("drive");
+    expect(session.chased).toBe(tape);
+    session.fitEngine(0, "v6");
+    expect(session.chased).toBe(tape);
+    session.fitEngine(1, "v6");
+    expect(session.chased).toBeNull();
+    await session.chase(tape, ecu);
+    session.dismiss();
+    expect(session.chased).toBeNull();
+  });
+
+  test("a lap of the driver model is over once and is not a person's", async () => {
+    const session = await racing();
+    const ends: (Tape | null)[] = [];
+    session.onFinish = (tape) => ends.push(tape);
+    session.enter("drive");
+    run(session, 84);
+    expect(ends).toEqual([]);
+    run(session, 6);
+    expect(ends).toEqual([null]);
+    session.rewind(5);
+    run(session, 5);
+    expect(ends).toEqual([null, null]);
   });
 });
 
