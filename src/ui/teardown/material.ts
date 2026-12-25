@@ -176,7 +176,7 @@ vec3 softBox(vec3 p, vec3 r, float blur, vec3 fan, vec3 at, vec3 along, vec3 up,
   float away = dot(at - p, facing) / towards;
   vec3 hit = p + r * away - at;
   vec2 place = vec2(dot(hit, along), dot(hit, up)), stretch = vec2(dot(fan, along), dot(fan, up));
-  vec2 soft = away * sqrt(blur * blur + stretch * stretch) + 0.03;
+  vec2 soft = away * sqrt(blur * blur + stretch * stretch) + 0.05;
   vec4 edges = (vec4(place, -place) + extent.xyxy) / soft.xyxy;
   edges = 0.5 + 0.5 * edges * inversesqrt(1.0 + edges * edges);
   vec2 inside = max(edges.xy + edges.zw - 1.0, 0.0);
@@ -395,15 +395,15 @@ float pixel, bend;
 vec4 hills(vec3 at, float width) {
   float tile = width * 16.0;
   vec3 place = TILT * at / tile + vCopy * vec3(0.137, 0.291, 0.411);
-  vec4 found = textureLod(grain, place, log2(pixel * ${SIDE}.0 / tile) - 0.7 * refined) * 2.0 - 1.0;
+  vec4 found = textureLod(grain, place, log2(pixel * ${SIDE}.0 / tile)) * 2.0 - 1.0;
   return vec4(found.xyz * TILT, found.w);
 }
 /** 1 while details of this size are large enough to see. */
-float seen(float detail) { return 1.0 - smoothstep(0.3, 1.2, pixel / detail); }
+float seen(float detail) { return 1.0 - smoothstep(0.25, 0.9, pixel / detail); }
 /** The same along a line: grooves. */
 vec2 grooves(float at, float width, float row) {
   float tile = width * 16.0;
-  return (textureLod(grain, vec3(at / tile, row, 0.37), log2(pixel * ${SIDE}.0 / tile) - 0.7 * refined).xw * 2.0 - 1.0) * seen(width);
+  return (textureLod(grain, vec3(at / tile, row, 0.37), log2(pixel * ${SIDE}.0 / tile)).xw * 2.0 - 1.0) * seen(width);
 }
 
 struct Surface {
@@ -425,13 +425,13 @@ void carbon(inout Surface s, vec3 n) {
   vec3 warp = lean.z >= lean.x && lean.z >= lean.y ? vec3(0, 1, 0) : vec3(0, 0, 1);
   vec2 at = vec2(dot(vOwn, weft), dot(vOwn, warp)) / TOW, tow = floor(at), off = fract(at) - 0.5;
   bool upright = mod(tow.x - tow.y, 4.0) < 2.0;
-  float clear = seen(TOW * 0.6);
+  float clear = seen(TOW * 1.4);
   // Across the tow it is a flat arch.
   float side = upright ? off.x : off.y;
-  float strands = grooves((upright ? at.x : at.y) * TOW, 0.00012, 0.2).x;
+  float strands = grooves((upright ? at.x : at.y) * TOW, 0.00018, 0.2).x;
   s.line = upright ? warp : weft;
-  s.normal = normalize(n + clear * (upright ? weft : warp) * (side * 0.5 + 0.1 * strands));
-  s.colour = vec3(0.06, 0.064, 0.071) * (1.0 - 0.6 * clear * smoothstep(0.34, 0.5, abs(side)));
+  s.normal = normalize(n + clear * (upright ? weft : warp) * (side * 0.38 + 0.06 * strands));
+  s.colour = vec3(0.06, 0.064, 0.071) * (1.0 - 0.48 * clear * smoothstep(0.32, 0.5, abs(side)));
   s.metal = 1.0;
   s.rough = 0.38;
   s.fan = 0.35;
@@ -476,9 +476,10 @@ Surface surface(vec3 n) {
     vec2 arc = grooves(at.x - bow + lane * 0.0137, 0.0005, fract(lane * 0.37));
     s.line = cross(n, radial);
     // No two lanes lie quite level, so each catches the light a little differently.
-    s.normal = n - radial * 0.08 * arc.x + across * 0.05 * (fract(lane * 0.618 + 0.2) - 0.5);
+    float lanes = seen(0.015);
+    s.normal = n - radial * 0.08 * arc.x + across * 0.04 * lanes * (fract(lane * 0.618 + 0.2) - 0.5);
     s.fan = 0.07;
-    s.rough *= 0.78 + 0.14 * broad.w + 0.1 * arc.y + 0.12 * fract(lane * 0.618);
+    s.rough *= 0.78 + 0.14 * broad.w + 0.1 * arc.y + 0.08 * lanes * fract(lane * 0.618);
   } else if (${is("carbon")}) {
     carbon(s, n);
   } else if (${is("crackle")}) {
@@ -510,9 +511,9 @@ Surface surface(vec3 n) {
   if (vFinish.z > 0.0) {
     float turns = vOwn.z / vFinish.z + atan(vOwn.y, vOwn.x) / 6.2831853;
     float flank = 1.0 - 4.0 * abs(fract(turns) - 0.5);
-    float clear = 1.0 - smoothstep(0.15, 0.6, pixel / vFinish.z);
-    s.normal = n + vec3(0, 0, clamp(flank * 6.0, -1.0, 1.0) * clear * 1.3);
-    s.colour *= 1.0 - 0.6 * clear * smoothstep(0.3, 0.0, abs(fract(turns + 0.25) - 0.5) * 2.0);
+    float clear = 1.0 - smoothstep(0.08, 0.35, pixel / vFinish.z);
+    s.normal = n + vec3(0, 0, clamp(flank * 4.0, -1.0, 1.0) * clear * 0.85);
+    s.colour *= 1.0 - 0.5 * clear * smoothstep(0.3, 0.0, abs(fract(turns + 0.25) - 0.5) * 2.0);
     s.line = normalize(cross(vec3(0, 0, 1), n) + 1e-5);
     s.fan = 0.12;
   }
@@ -547,8 +548,13 @@ void main() {
   vec3 own = normalize((gl_FrontFacing ? vNormal : -vNormal) + 1e-7);
   // The cutter leaves faces flatter than the triangles of a casting are.
   if (${is("milled")} && bend < 12.0) {
-    vec3 level = normalize(cross(right, above));
-    if (abs(dot(level, own)) > 0.9) own = normalize(round(level * sign(dot(level, own)) * 24.0));
+    vec3 face = cross(right, above);
+    float area = dot(face, face);
+    if (area > 1e-18) {
+      vec3 level = face * inversesqrt(area);
+      float align = dot(level, own);
+      if (abs(align) > 0.95) own = normalize(mix(own, level * sign(align), smoothstep(0.95, 0.99, abs(align))));
+    }
   }
   Surface s = Surface(vColour, vFinish.x, vFinish.y, own, vec3(1, 0, 0), 0.0, 0.0);
   // Its mirror image in the floor is too small and dim to show the marks of the tools.
@@ -567,7 +573,7 @@ void main() {
   vec3 side = cross(n, normalize(vTurn * s.line));
   vec3 fan = 2.0 * s.fan * (dot(side, eye) * n + facing * side);
   vec3 place = (vWorld - middle) / size;
-  float open = 1.0 - (1.0 - vWear.x) * mix(0.8, 0.35, refined);
+  float open = 1.0 - (1.0 - vWear.x) * mix(0.55, 0.35, refined);
 
   // Every picture takes away what its one light would add, were it not for the shadow. Over many lights that is the truth.
   float dark = mirrored > 0.5 && refined < 0.5 ? 0.0 : hidden(vWorld, even, 1.6);

@@ -52,7 +52,7 @@ const PATIENCE = 60_000;
 /** A part smaller than this radius in pixels cannot be seen. */
 const TINY = 0.7;
 /** How many pixels a simplified shape may be off, while everything moves and once it stands still. */
-const COARSE = 2;
+const COARSE = 0.5;
 const FINE = 0.5;
 /** Closer to the car than this, in metres, one looks through gaps in other ways than from afar. */
 const AFAR = 1.5;
@@ -130,6 +130,7 @@ export class View {
   /** What has to be done before the next picture. */
   private stale = { places: true, picture: true };
   private improving = false;
+  private quietAt = 0;
   private pointedAt: { x: number; y: number } | null = null;
   private finding = false;
 
@@ -256,6 +257,7 @@ export class View {
     const shape = "packed" in answer ? Object.assign(unpack(answer.packed), { levels: answer.packed.levels }) : Object.assign(new BufferGeometry(), { levels: [] });
     this.shapes.set(name, shape);
     if ("packed" in answer) for (const item of items) this.realise(item, shape);
+    this.quietAt = performance.now() + 450;
     this.arrange();
   }
 
@@ -538,10 +540,11 @@ export class View {
 
     const moved = this.orbit.update(Math.min(dt, 0.05));
     if (this.isWhole) this.find(() => void this.lookout.look(this.orbit.camera, this.around), true);
+    const settling = performance.now() < this.quietAt;
     if (moved || turning || this.stale.picture) {
       this.stale.picture = false;
       this.improving = this.draw(false);
-    } else if (this.improving) {
+    } else if (this.improving && !settling) {
       this.improving = this.draw(true);
       if (this.isWhole && !this.improving) this.find(() => void this.lookout.notice(this.orbit.camera), true);
     }
@@ -586,7 +589,8 @@ export class View {
     const lit = selected && !this.close && !this.alone ? selected : null;
     const show = (highlight: Highlight, choice: Selection | null) => {
       const mesh = choice?.item.mesh?.visible ? choice.item.mesh : null;
-      highlight.show(mesh, choice?.copy, mesh ? MathUtils.clamp(200 / this.pixelsOf(mesh), 0.25, 1) : 1);
+      const glass = choice && this.isGlass(choice.item) ? 0.4 : 1;
+      highlight.show(mesh, choice?.copy, mesh ? MathUtils.clamp(200 / this.pixelsOf(mesh), 0.25, 1) * glass : 1);
     };
     show(selection, lit);
     const pointed = hovered && hovered.item !== selected?.item ? hovered : null;

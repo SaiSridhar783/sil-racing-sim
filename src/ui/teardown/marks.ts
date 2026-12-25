@@ -109,12 +109,97 @@ export class Fire {
 
   constructor(private readonly sizes: Sizes) {
     this.cylinders = sizes.banks.flatMap((bank) => bank.cylinders.map((cylinder) => ({ cylinder, bank })));
-    const look = mark(
-      `layout(location = 0) out vec4 result;`,
-      `result = linearToOutputTexel(vec4(vTint * (0.1 + 0.9 * pow(facing, 1.5)), 1.0));`,
-      { blending: AdditiveBlending, transparent: true, depthTest: false },
-    );
-    const column = new CylinderGeometry(sizes.spec.bore / 2 - 0.001, sizes.spec.bore / 2 - 0.001, 1, 40).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    const radius = sizes.spec.bore / 2 - 0.001;
+    const look = new ShaderMaterial({
+      glslVersion: GLSL3,
+      clipping: true,
+      toneMapped: false,
+      blending: AdditiveBlending,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { uRadius: { value: radius } },
+      vertexShader: /* glsl */ `
+        #include <common>
+        #include <clipping_planes_pars_vertex>
+        uniform float uRadius;
+        out vec3 vUnit;
+        out vec3 vCam;
+        out float vHeight;
+        out float vGlow;
+        void main() {
+          mat4 worldFromLocal = modelMatrix * instanceMatrix;
+          vec4 mvPosition = viewMatrix * worldFromLocal * vec4(position, 1.0);
+          vec3 camLocal = (inverse(worldFromLocal) * vec4(cameraPosition, 1.0)).xyz;
+          vUnit = vec3(position.xy / uRadius, position.z);
+          vCam = vec3(camLocal.xy / uRadius, camLocal.z);
+          vHeight = length(vec3(worldFromLocal[2][0], worldFromLocal[2][1], worldFromLocal[2][2]));
+          vGlow = 0.0;
+          #ifdef USE_INSTANCING_COLOR
+            vGlow = max(instanceColor.r, max(instanceColor.g, instanceColor.b));
+          #endif
+          gl_Position = projectionMatrix * mvPosition;
+          #include <clipping_planes_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        #include <clipping_planes_pars_fragment>
+        uniform float uRadius;
+        in vec3 vUnit;
+        in vec3 vCam;
+        in float vHeight;
+        in float vGlow;
+        layout(location = 0) out vec4 result;
+        void main() {
+          #include <clipping_planes_fragment>
+          if (vGlow <= 0.002) discard;
+          vec3 ro = vCam;
+          vec3 rd = normalize(vUnit - vCam);
+          vec2 p = ro.xy;
+          vec2 d = rd.xy;
+          float a = dot(d, d);
+          float t0 = 0.0;
+          float t1 = 1e6;
+          if (a > 1e-6) {
+            float b = dot(p, d);
+            float c = dot(p, p) - 1.0;
+            float disc = b * b - a * c;
+            if (disc <= 0.0) discard;
+            float s = sqrt(disc);
+            t0 = max(t0, (-b - s) / a);
+            t1 = min(t1, (-b + s) / a);
+          } else if (dot(p, p) >= 1.0) {
+            discard;
+          }
+          if (abs(rd.z) > 1e-6) {
+            float tz0 = (0.0 - ro.z) / rd.z;
+            float tz1 = (1.0 - ro.z) / rd.z;
+            t0 = max(t0, min(tz0, tz1));
+            t1 = min(t1, max(tz0, tz1));
+          } else if (ro.z <= 0.0 || ro.z >= 1.0) {
+            discard;
+          }
+          if (t1 <= t0) discard;
+          float sum = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float t = mix(t0, t1, (float(i) + 0.5) * 0.25);
+            vec3 q = ro + rd * t;
+            float rr = clamp(dot(q.xy, q.xy), 0.0, 1.0);
+            float zf = smoothstep(0.0, 0.2, q.z) * smoothstep(1.0, 0.72, q.z);
+            float core = 1.0 - rr;
+            sum += core * core * zf;
+          }
+          vec3 span = vec3(uRadius, uRadius, max(vHeight, uRadius * 0.45));
+          float thickness = length(rd * (t1 - t0) * span) / (uRadius * 1.4);
+          float density = 1.0 - exp(-thickness * (sum * 0.25) * 3.0);
+          float level = pow(clamp(vGlow, 0.0, 1.0), 1.35) * density;
+          // Framebuffer is already sRGB-encoded: add calibrated warm flame values directly without linearToOutputTexel.
+          float heat = clamp(density * (0.35 + 0.85 * vGlow), 0.0, 1.0);
+          vec3 colour = mix(vec3(0.75, 0.14, 0.01), vec3(1.0, 0.58, 0.16), smoothstep(0.15, 0.75, heat));
+          colour = mix(colour, vec3(1.0, 0.88, 0.60), smoothstep(0.72, 1.0, heat) * 0.65);
+          result = vec4(colour * level * 1.75, 1.0);
+        }`,
+    });
+    const column = new CylinderGeometry(radius, radius, 1, 40).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.mesh = new InstancedMesh(column, look, this.cylinders.length);
     this.mesh.frustumCulled = false;
   }

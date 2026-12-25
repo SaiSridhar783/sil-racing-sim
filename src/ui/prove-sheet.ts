@@ -1,6 +1,6 @@
 // Prove: the requirements bench inside the page. Web workers play the scenarios, so the picture never waits for them.
 
-import source from "../../builds/bench-worker.js" with { type: "text" };
+import BenchWorker from "../bench/page-worker.ts?worker";
 import type { Answer, Task } from "../bench/page-worker.ts";
 import { PLANNED_LAP, REAL_LAP, REAL_LAPS, TOLERANCE } from "../bench/reality.ts";
 import { type Check, passed, type Scenario } from "../bench/scenario.ts";
@@ -12,7 +12,7 @@ import { choice, make, write } from "./dom.ts";
 const WATCHABLE = /^(ABS|TRC|BRK|LAP)-|^WSS-1$/;
 /** Leaves the other half of the processor to the picture. */
 const WORKERS = Math.max(1, navigator.hardwareConcurrency >> 1);
-export const SCRIPT = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+export const createBenchWorker = () => new BenchWorker();
 
 /** Longest first, or one worker would still be driving a lap when the others have finished. */
 const seconds = ({ runs }: Scenario) => runs.reduce((sum, run) => sum + run.seconds, 0);
@@ -79,7 +79,7 @@ export class ProveSheet {
 
   /** Starts a worker that takes one scenario after the other until none is waiting. */
   private employ(waiting: Iterator<number>): Worker {
-    const worker = new Worker(SCRIPT);
+    const worker = createBenchWorker();
     const send = (task: Task) => worker.postMessage(task);
     const takeNext = () => {
       const { value, done } = waiting.next();

@@ -1,10 +1,10 @@
 // Every firmware the page offers: the built-in ones listed here, plus whatever the visitor opens.
 
-import ecu from "../../builds/ecu.wasm" with { type: "file" };
-import abs from "../../builds/defects/abs-left-right-swapped.wasm" with { type: "file" };
-import crc from "../../builds/defects/crc-ignored.wasm" with { type: "file" };
-import traction from "../../builds/defects/traction-sign-flipped.wasm" with { type: "file" };
-import rig from "../../builds/rig.wasm" with { type: "file" };
+import ecu from "../../builds/ecu.wasm?url";
+import abs from "../../builds/defects/abs-left-right-swapped.wasm?url";
+import crc from "../../builds/defects/crc-ignored.wasm?url";
+import traction from "../../builds/defects/traction-sign-flipped.wasm?url";
+import rig from "../../builds/rig.wasm?url";
 import { type Build, openBuild, openFirmware } from "../host/firmware.ts";
 
 /** The first one drives both cars when the page opens. */

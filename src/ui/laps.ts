@@ -2,7 +2,7 @@
 
 import type { Build } from "../host/firmware.ts";
 import type { Lap, Tape } from "../host/tape.ts";
-import { SCRIPT } from "./prove-sheet.ts";
+import { createBenchWorker } from "./prove-sheet.ts";
 
 export const lapTime = (seconds: number) =>
   seconds > 0 ? `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, "0")}` : "none yet";
@@ -18,7 +18,7 @@ export interface CheckedLap {
 
 /** Drives the lap again beside the race. Null if the firmware crashes on the way. */
 export function checkLap(tape: Tape, rig: Build, ecu: Build): Promise<Lap | null> {
-  const worker = new Worker(SCRIPT);
+  const worker = createBenchWorker();
   return new Promise<Lap | null>((done) => {
     worker.onmessage = ({ data }: MessageEvent<Lap | null>) => done(data);
     worker.onerror = () => done(null);

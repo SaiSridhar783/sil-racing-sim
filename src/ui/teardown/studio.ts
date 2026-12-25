@@ -101,11 +101,13 @@ void main() {
   // The higher something stands above the ground, the more its mirror image is blurred.
   vec4 seat = toMirror * vec4(world, 1.0);
   vec2 spot = seat.xy / seat.w;
-  float reach = 0.03 * clamp(textureLod(mirror, spot, 0.0).a, 0.02, 0.5) * sqrt(fract(0.6 + picture * 0.5698403));
-  vec4 image = vec4(0.0);
-  for (int i = 0; i < 4; i++) {
-    float turn = 1.5708 * float(i) + picture * 2.4;
-    image += 0.25 * textureLod(mirror, spot + reach * vec2(cos(turn), sin(turn)), 0.0);
+  float reach = 0.02 * clamp(textureLod(mirror, spot, 0.0).a, 0.02, 0.45);
+  vec4 image = 0.28 * textureLod(mirror, spot, 0.0);
+  float base = refined > 0.5 ? picture * 0.7854 : 0.7854;
+  for (int i = 0; i < 8; i++) {
+    float turn = 0.785398 * float(i) + base;
+    float ring = (i & 1) == 0 ? 1.0 : 0.55;
+    image += 0.09 * textureLod(mirror, spot + (reach * ring) * vec2(cos(turn), sin(turn)), 0.0);
   }
   float shine = 0.05 + 0.95 * pow(1.0 - eye.z, 5.0);
   light += image.rgb * shine * 0.9 * exp(-1.2 * image.a);
@@ -143,7 +145,7 @@ void main() {
     lost += weight * beside.a;
     all += weight;
   }
-  vec3 light = develop(middle.rgb * (1.0 - lost / all));
+  vec3 light = develop(middle.rgb * (1.0 - clamp(lost / max(all, 1e-4), 0.0, 1.0)));
   gl_FragColor = vec4(mix(texelFetch(quick, here, 0).rgb, light, blend), 1.0);
 }`;
 

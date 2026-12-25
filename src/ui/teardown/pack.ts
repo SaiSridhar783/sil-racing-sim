@@ -28,9 +28,9 @@ export interface Level {
 /** Positions are kept to a thousandth of a millimetre, so that corners which were turned and moved apart meet again. */
 const GRAIN = 1e6;
 /** How far each level may stray from the shape, as a share of its radius. */
-export const STRAY = [0, 0.006, 0.025] as const;
+export const STRAY = [0, 0.002, 0.01] as const;
 /** What a normal that points elsewhere counts against that: with too little, flat lids look crumpled from afar. */
-const BEND = 0.08;
+const BEND = 0.25;
 
 /** To be awaited once before the first pack(). */
 export const readyToPack = () => Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
@@ -112,7 +112,7 @@ function simplify(triangles: Uint32Array, points: Float32Array, normals: Packed[
   const directions = Float32Array.from(normals, (v) => v / (normals.BYTES_PER_ELEMENT === 2 ? 32767 : 127));
   const levels = [triangles];
   for (const stray of STRAY.slice(1)) {
-    const [fewer] = MeshoptSimplifier.simplifyWithAttributes(triangles, points, 3, directions, 4, [BEND, BEND, BEND], null, 0, stray * radius, ["ErrorAbsolute", "Permissive"]);
+    const [fewer] = MeshoptSimplifier.simplifyWithAttributes(triangles, points, 3, directions, 4, [BEND, BEND, BEND], null, 0, stray * radius, ["ErrorAbsolute"]);
     // A thin gasket would vanish altogether.
     levels.push(fewer.length > 0 ? fewer : levels[levels.length - 1]);
   }
