@@ -36,6 +36,7 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 | `src/bench` | scenarios, measures, command line, planted defects | `src/host` |
 | `src/ui` | the page | `src/host`, `src/bench` |
 | `src/ui/mystery` | the game "Mystery fault": `faults.ts` is the catalogue with physics and texts, `case.ts` the rules, `sheet.ts` the tab, `repair.ts` its sheet in the garage | `src/ui`, `src/ui/teardown`, `src/bench` |
+| `scripts/publish.ts`, `.github/workflows` | the page on the web; folders of older cars and firmwares stay, because links with laps lead to them | |
 | `src/ui/teardown` | the car in parts: `part.ts` is the contract, `sizes.ts` and `fit.ts` say where parts meet, `studio.ts` lights them, `lookout.ts` leaves out what is hidden, `view.ts` and `sheet.ts` are the tab | `src/ui/scene` |
 
 ## Rules that are easy to break

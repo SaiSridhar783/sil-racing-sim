@@ -803,6 +803,10 @@ speed, rpm, pedals; (5) map; (6) charts against distance; (7) trouble codes in w
 
 Dark surfaces. Car A is always `#338ced`, car B always `#e76624`: livery, map, charts. Status colours only ever mean status and carry a label. Text wears text colours, never a car's.
 
+**On the web.** `.github/workflows/page.yml` packs every version of `main` and `scripts/publish.ts` adds it to the branch `gh-pages`. A lap in a link comes out the same only with the car and the firmware it was driven
+with, so each pair of `rig.wasm` and `ecu.wasm` has a folder of its own, `<sha of rig>-<sha of ecu>/`, that is never removed; a build that changes only the page replaces its own folder. The front page leads to the newest and
+keeps what stands behind the `#`.
+
 ## 10. Simplifications
 
 All engines share one friction curve and one gearbox, and a turbo has no wastegate, surge or speed of its own beyond a lag. No tyre camber, wear or aligning torque. No wind, ride-height or yaw effects on aero. No anti-dive or roll-centre geometry. Continuous ignition cut rather than individual cylinders. Cars are ghosts to
