@@ -5,3 +5,4 @@ reports/
 # Bundled by scripts/worker.ts before every build, dev and pack.
 builds/bench-worker.js
 builds/teardown-worker.js
+circuit-data/
