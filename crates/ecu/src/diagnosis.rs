@@ -3,6 +3,7 @@
 use crate::cal;
 use crate::comms::Receivers;
 use crate::launch::engagement;
+use crate::misfire::Misfire;
 use crate::torque::Limit;
 use crate::wheels::{Trust, Turn, Wheels};
 use bus::{Driver, dtc};
@@ -20,6 +21,12 @@ pub struct Diagnosis {
     /// Latched until a coding is accepted.
     wrong_ratio: bool,
     wrong_ratio_ms: u32,
+    /// Engine and wheels have turned at the right ratio, so it is the right engine: engines are not changed on the road.
+    ratio_proven: bool,
+    right_ratio_ms: u32,
+    /// Latched until the next power-up.
+    clutch_slips: bool,
+    pub misfire: Misfire,
 }
 
 /// What a wheel-speed reading is judged against.
@@ -41,6 +48,10 @@ impl Diagnosis {
             coding_refused: false,
             wrong_ratio: false,
             wrong_ratio_ms: 0,
+            ratio_proven: false,
+            right_ratio_ms: 0,
+            clutch_slips: false,
+            misfire: Misfire::new(),
         }
     }
 
@@ -98,12 +109,21 @@ impl Diagnosis {
 
     /// Every medium task. `matching` is the engine speed the rear wheels stand for, `None` unless the clutch is closed.
     pub fn check_ratio(&mut self, rpm: f32, matching: Option<f32>) {
-        let off = matching.is_some_and(|matching| {
-            matching > cal::RATIO_CHECK_MIN_RPM
-                && (rpm - matching).abs() > cal::RATIO_TOLERANCE * matching
-        });
+        let matching = matching.filter(|&matching| matching > cal::RATIO_CHECK_MIN_RPM);
+        let off = matching
+            .is_some_and(|matching| (rpm - matching).abs() > cal::RATIO_TOLERANCE * matching);
+        let right = matching.is_some() && !off;
+        self.right_ratio_ms = lasting(self.right_ratio_ms, right, cal::MEDIUM_MS);
+        self.ratio_proven |= self.right_ratio_ms >= cal::WRONG_RATIO_MS;
         self.wrong_ratio_ms = lasting(self.wrong_ratio_ms, off, cal::MEDIUM_MS);
-        self.wrong_ratio |= self.wrong_ratio_ms >= cal::WRONG_RATIO_MS;
+        let late = self.wrong_ratio_ms >= cal::WRONG_RATIO_MS;
+        self.wrong_ratio |= late && !self.ratio_proven;
+        self.clutch_slips |= late && self.ratio_proven;
+    }
+
+    /// A slipping clutch lets the engine speed jump, which says nothing about its cylinders.
+    pub fn ratio_holds(&self) -> bool {
+        self.wrong_ratio_ms == 0
     }
 
     pub fn engine_is_unknown(&self) -> bool {
@@ -151,6 +171,8 @@ impl Diagnosis {
             (downshift_refused, dtc::DOWNSHIFT_REFUSED),
             (self.plate_stuck(), dtc::THROTTLE_STUCK),
             (self.coding_refused || self.wrong_ratio, dtc::WRONG_ENGINE),
+            (self.misfire.found, dtc::MISFIRE),
+            (self.clutch_slips, dtc::CLUTCH_SLIPS),
         ]
         .into_iter()
         .filter(|(present, _)| *present)
@@ -161,7 +183,9 @@ impl Diagnosis {
 /// 0 normal, 1 degraded, 2 limp.
 pub fn mode(codes: u16) -> u8 {
     const LIMP: u16 = dtc::LOST_DRIVER | dtc::PEDAL_MISMATCH | dtc::THROTTLE_STUCK;
-    const HARMLESS: u16 = dtc::LOST_DASH | dtc::DOWNSHIFT_REFUSED;
+    // Worn parts are reported, but the driver keeps all the power that is left.
+    const HARMLESS: u16 =
+        dtc::LOST_DASH | dtc::DOWNSHIFT_REFUSED | dtc::MISFIRE | dtc::CLUTCH_SLIPS;
     if codes & LIMP != 0 {
         2
     } else {

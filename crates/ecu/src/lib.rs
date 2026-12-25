@@ -13,6 +13,7 @@ mod comms;
 mod diagnosis;
 mod gears;
 mod launch;
+mod misfire;
 mod signals;
 #[cfg(test)]
 mod tests;
@@ -170,7 +171,7 @@ impl Ecu {
         }
     }
 
-    /// Whether the engine turns as fast as the gearing says it should.
+    /// Whether the engine turns as fast as the gearing says it should, and as evenly as all its cylinders together make it.
     fn check_engine(&mut self, engaged: Option<u8>, signals: &Signals) {
         let closed = engaged.is_some_and(|gear| gear > 0 && gear == self.torque.gear)
             && !self.gears.is_shifting()
@@ -182,6 +183,12 @@ impl Ecu {
         let data = &mut self.engine.data;
         let matching = closed.then(|| data.matching_rpm(rear, self.torque.gear));
         self.diagnosis.check_ratio(signals.rpm, matching);
+        let pulling = closed
+            && self.diagnosis.ratio_holds()
+            && self.torque.ign_cut == 0.0
+            && self.torque.throttle > cal::MISFIRE_MIN_PLATE;
+        let reading = self.rx.powertrain.take_new().filter(|_| pulling);
+        self.diagnosis.misfire.update(reading.map(|new| new.rpm));
         if self.diagnosis.engine_is_unknown() {
             data.rev_limit = data.rev_limit.min(cal::UNKNOWN_ENGINE_RPM);
         }

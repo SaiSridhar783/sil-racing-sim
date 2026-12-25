@@ -200,7 +200,7 @@ export const TRACK_FIELDS = [
 ] as const;
 export const MESSAGE = { WheelSpeeds: 0x0A0, Imu: 0x0A1, Driver: 0x0B0, Powertrain: 0x0C0, Dash: 0x0D0, EngineCoding: 0x0D8, TorqueCmd: 0x120, BrakeCmd: 0x121, Status: 0x300 } as const;
 /** Index = bit in the ecu_dtc channel. */
-export const TROUBLE = ["WHEEL_FL","WHEEL_FR","WHEEL_RL","WHEEL_RR","LOST_WHEEL_SPEEDS","LOST_IMU","LOST_DRIVER","LOST_POWERTRAIN","LOST_DASH","PEDAL_MISMATCH","DOWNSHIFT_REFUSED","THROTTLE_STUCK","WRONG_ENGINE"] as const;
+export const TROUBLE = ["WHEEL_FL","WHEEL_FR","WHEEL_RL","WHEEL_RR","LOST_WHEEL_SPEEDS","LOST_IMU","LOST_DRIVER","LOST_POWERTRAIN","LOST_DASH","PEDAL_MISMATCH","DOWNSHIFT_REFUSED","THROTTLE_STUCK","WRONG_ENGINE","MISFIRE","CLUTCH_SLIPS"] as const;
 export type Param = (typeof PARAMS)[number];
 export type Channel = (typeof CHANNELS)[number];
 export type TrackField = (typeof TRACK_FIELDS)[number];

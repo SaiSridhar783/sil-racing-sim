@@ -514,6 +514,17 @@ fn an_unknown_engine_is_noticed_and_kept_at_low_speed() {
     assert!(car.has_no_torque());
 }
 
+/// After half a second at the right ratio it cannot be the wrong engine.
+#[test]
+fn an_engine_that_runs_ahead_later_on_means_a_slipping_clutch() {
+    let mut car = TestCar::at_full_throttle();
+    car.powertrain.rpm *= 1.1;
+    assert!(car.time_to_code(dtc::CLUTCH_SLIPS) <= 300);
+    car.run(1000);
+    assert_eq!((car.status.dtc, car.status.mode), (dtc::CLUTCH_SLIPS, 0));
+    assert_eq!(car.torque().ign_cut, 0.0);
+}
+
 #[test]
 fn a_coding_that_comes_late_makes_the_car_whole() {
     let mut car = with_v8_on_board(None);

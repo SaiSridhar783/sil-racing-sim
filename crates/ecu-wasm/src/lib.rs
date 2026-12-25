@@ -21,7 +21,7 @@ fn ecu() -> &'static mut Ecu {
 
 #[unsafe(no_mangle)]
 extern "C" fn ecu_version() -> u32 {
-    1 << 16
+    1 << 16 | 1 << 8
 }
 
 #[unsafe(no_mangle)]

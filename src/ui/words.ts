@@ -31,6 +31,8 @@ const TROUBLE_WORDS: Readonly<Record<(typeof TROUBLE)[number], string>> = {
   DOWNSHIFT_REFUSED: "Downshift refused, it would over-rev the engine",
   THROTTLE_STUCK: "Throttle is open further than asked",
   WRONG_ENGINE: "The engine is not the one the ECU was told about",
+  MISFIRE: "One cylinder does not fire",
+  CLUTCH_SLIPS: "The clutch slips",
 };
 
 export const troubles = (sim: Sim) => {

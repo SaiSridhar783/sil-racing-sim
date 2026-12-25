@@ -196,9 +196,23 @@ const DEFECTS: readonly Defect[] = [
   {
     what: "engine that turns at the wrong ratio not noticed",
     file: "ecu/src/diagnosis.rs",
-    original: "self.wrong_ratio |= self.wrong_ratio_ms >= cal::WRONG_RATIO_MS;",
+    original: "self.wrong_ratio |= late && !self.ratio_proven;",
     defective: "",
     suspect: "ENG-4",
+  },
+  {
+    what: "slipping clutch blamed on the engine",
+    file: "ecu/src/diagnosis.rs",
+    original: "late && !self.ratio_proven;",
+    defective: "late;",
+    suspect: "CLU-1",
+  },
+  {
+    what: "misfire limit set for a six-cylinder engine",
+    file: "ecu/src/cal.rs",
+    original: "MISFIRE_RIPPLE_RPM: f32 = 3.0;",
+    defective: "MISFIRE_RIPPLE_RPM: f32 = 20.0;",
+    suspect: "MIS-1",
   },
 ];
 

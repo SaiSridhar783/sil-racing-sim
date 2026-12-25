@@ -234,6 +234,17 @@ pub const DISAGREEMENT_MS: u32 = 100;
 pub const RATIO_TOLERANCE: f32 = 0.05;
 pub const WRONG_RATIO_MS: u32 = 250;
 pub const RATIO_CHECK_MIN_RPM: f32 = 2500.0;
+
+/// Readings of the engine speed, one every 5 ms, before the search for a dead cylinder begins: a gear change still rings.
+pub const MISFIRE_SETTLE: u32 = 20;
+/// Readings in one search, 1 s: 60 to 130 turns of the crankshaft.
+pub const MISFIRE_WINDOW: u32 = 200;
+/// Ripple once per camshaft turn that no healthy engine makes, rpm. Healthy engines stay below half of it, also on kerbs; one dead
+/// cylinder of twelve in the longest gear makes more than twice as much.
+pub const MISFIRE_RIPPLE_RPM: f32 = 3.0;
+/// Below this throttle a cylinder is worth too little to tell.
+pub const MISFIRE_MIN_PLATE: f32 = 0.5;
+
 /// Rev limit for an engine of which nothing is known: 300 below the lowest redline of all that fit the car, rpm.
 pub const UNKNOWN_ENGINE_RPM: f32 = 6500.0;
 

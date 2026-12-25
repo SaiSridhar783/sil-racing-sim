@@ -18,7 +18,7 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 - **Break.** Unplug a sensor or damage the CAN bus while the car is running and see what the firmware makes of it.
 - **Prove.** Run every requirement in the page, in web workers beside the race, and watch the runs.
 - **Mystery.** Something on the orange car breaks while it drives, and nobody tells you what. Compare it with its healthy twin on the charts, test
-  it on the pad, then take the car apart and pull out the part you suspect. 16 kinds of fault, and a test proves that each can be found.
+  it on the pad, then take the car apart and pull out the part you suspect. 17 kinds of fault, and a test proves that each can be found.
 - **Teardown.** The same car in parts, down to the screws. Take it apart, click a part to read what it does, open the engine, press Run and
   cut it open. Swap between seven engines, from an inline-four to a V12, and race the one you like: it changes power and sound.
 - **Race your own firmware.** Drop a `.wasm` on the page.
@@ -27,15 +27,15 @@ Then open http://localhost:5180. `bun run pack` writes the whole page to one fil
 
 | | |
 |---|---|
-| `bun run sil` | 35 requirement scenarios: braking, traction, gears, seven engines, lost and damaged messages, dead and loose sensors, worn brakes, restarts at speed, whole laps |
-| `bun run mutate` | plants 24 realistic bugs in the firmware, one at a time; the bench catches all 24 |
+| `bun run sil` | 37 requirement scenarios: braking, traction, gears, seven engines, lost and damaged messages, dead and loose sensors, worn brakes, a slipping clutch, a dead cylinder, restarts at speed, whole laps |
+| `bun run mutate` | plants 26 realistic bugs in the firmware, one at a time; the bench catches all 26 |
 | `bun run tune` | breeds faster calibrations that must still pass every requirement. In eight minutes it found 0.02 s a lap, so the hand-set values stay |
 | `bun run check` | build, types, format, lint, unit tests and the bench, side by side |
 
 Every limit states where it comes from: a braking regulation, a Formula SAE rule, or the physics of the car. The same run gives the same
 result to the last bit, in bun and in Chrome.
 
-Some numbers: 200-0 km/h in 79 m with ABS and 95 m without, dry lap 83.7 s against a theoretical 79.7 s, firmware size 22 kB.
+Some numbers: 200-0 km/h in 79 m with ABS and 95 m without, dry lap 83.7 s against a theoretical 79.7 s, firmware size 23 kB.
 
 The same firmware source also builds for a Cortex-M4F, the kind of microcontroller real ECUs use: 20 kB of flash and 0.7 kB of RAM plus
 stack, no emulated floating point, no crash paths. It has not run on real hardware yet.

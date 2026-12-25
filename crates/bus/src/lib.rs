@@ -375,6 +375,10 @@ pub mod dtc {
     pub const THROTTLE_STUCK: u16 = 1 << 11;
     /// The coding makes no sense, or the engine is not the one the firmware works for.
     pub const WRONG_ENGINE: u16 = 1 << 12;
+    /// One cylinder does not fire.
+    pub const MISFIRE: u16 = 1 << 13;
+    /// The clutch is closed and the engine runs ahead of the wheels.
+    pub const CLUTCH_SLIPS: u16 = 1 << 14;
 }
 
 #[cfg(test)]

@@ -441,7 +441,9 @@ after a lift or a blip.
 | IMU lost | 75 ms | on the brakes the reference integrates the deceleration the tyres must be producing, (132 (road_FL + road_FR) + 73 (road_RL + road_RR) + 0.67 v² + 160) / 1365, `road` from `abs.rs`; yaw rate = v · steer / 2.66 | degraded |
 | Powertrain frame lost | 75 ms | no gear changes, plate capped at 50 % times clutch engagement; rev limiter and clutch use the rear wheels: 9.55 · w / 0.354 · ratio of the last engaged gear | degraded |
 | Dash frame lost | 600 ms | keep the last dial settings | normal |
-| Engine coding impossible, or the engine turns at the wrong ratio | 100 ms, 300 ms | see engine coding | degraded |
+| Engine coding impossible, or the engine turns at the wrong ratio from the start | 100 ms, 300 ms | see engine coding | degraded |
+| Engine turns at the wrong ratio after 250 ms at the right one: `CLUTCH_SLIPS` | 300 ms | reported, latched | normal |
+| One cylinder does not fire: `MISFIRE` | 1.2 s of steady pull | reported, latched | normal |
 
 Lost-frame codes clear when the frame is back.
 
@@ -456,6 +458,13 @@ modelled caliper pressure: a locked tyre keeps 78 % of its grip, so it can alway
 reading was frozen, open that caliper for 60 ms first. At the rear both wheels take the healthy wheel's request times 0.75, for the same reason, and
 less if the blind wheel is on the inside of a bend, where it carries less load: max(0.1, 0.75 - 0.05 |ay|). A sensor is
 trusted again after 1 s off the brakes within 0.5 m/s + 3 % of the reference; a frozen reading does not count.
+
+*Clutch or engine.* An engine is not changed on the road. If engine and rear wheels have once turned at the right ratio for 250 ms, a later mismatch cannot be the coding, so it is the clutch. A clutch
+that slips from the very first metre is still taken for a strange engine.
+
+*Misfire* (`misfire.rs`). A dead cylinder slows the crankshaft once in two turns. While the engine pulls (clutch closed and holding, no ignition cut, more than half throttle) the bend of the engine-speed curve is
+multiplied by a square wave that turns with the camshaft, and by the same wave a quarter turn later; after 200 readings, 1 s, their sum is the ripple. Limit 3 rpm. In the bench no healthy engine reaches 1.5, laps over kerbs
+included, with seeds 1 to 3. One dead cylinder makes 7 (V12 in sixth) to 50 rpm by calculation. A lost frame starts the search again.
 
 **Unit tests** cover each row above, each function's direction of action, and the small threshold errors the bench cannot see.
 
@@ -554,6 +563,8 @@ its time limit before its goal fails. Where the driver's own gear changes would 
 | ENG-3 Launches and corners with every engine | engines 1 to 6, each: grid at start_s -8, 18 s, into the esses | 100 km/h within 4.9 s; rear slip > 0.24 for <= 150 ms; never off the road; no trouble code | the inline-four pulls first gear with 7.5 m/s², 3.7 s to 100 km/h, plus a third |
 | ENG-4 Survives a coding that is damaged or missing | engine 6 without coding: first gear flat out, standing start, 200 km/h stop against one with coding; engine 2 flat out: half of the codings corrupted; unplugged from 0.5 s; rebootEcu(100) at 250 km/h | no coding: rpm <= redline, WRONG_ENGINE within 400 ms, mean of the last second >= redline - 600, stop <= 1.05 x; damaged and unplugged later: rpm <= redline - 250, no code in the end; restart: no code, torque > 200 N m within 300 ms | 9000 rpm would destroy an engine built for 6800; 250 ms of patience plus the report |
 | BRK-1 Copes with a brake that is not what it was | A FL pads glazed 0.5; B healthy; C FL loses half its pressure; D RL drags 10 bar, wet; E healthy, wet | distance A, C <= 1.2 x B, D <= 1.2 x E; lock <= 100 ms; heading <= 15 deg | half a front brake is a sixth of the braking, 1 / (1 - 1/6) = 1.2; ABS works out the grip from the pressure it believes is there |
+| MIS-1 Finds a cylinder that does not fire | full throttle in one gear, fault_cylinder 1 at 0.5 s. A flat-six from 33 m/s; B V12 from 62 m/s, sixth; C inline-four from 38 m/s; D V6, healthy | A, B, C MISFIRE within 200 crank turns; ecu_mode 0; torque over 0.3 s after / before <= 0.95 (control) | California's rule for on-board diagnosis judges misfire that destroys a catalyst in steps of 200 turns; B has the weakest signal, one of twelve in the longest gear |
+| CLU-1 Tells a slipping clutch from a strange engine | full throttle in third from 33 m/s, failure at 1 s. A flat-six, fault_clutch 0.55; B V6, 0.33 | CLUTCH_SLIPS within 500 ms; WRONG_ENGINE never; rpm <= redline - 250; A mean of the last second >= redline - 1500 | 0.1 s until the slip passes 5 %, 250 ms of patience, the report; an ECU that blames the engine holds it at 6500 and sends the mechanic to the wrong end of the car |
 | DIAL-1 A higher dial intervenes earlier | 200 km/h stops at ABS 2 and 10; full throttle from 10 m/s, wet, at TC 2 and 10 | mean slip at 2 exceeds that at 10 by >= 0.02 in both pairs | nothing else notices a reversed dial |
 | LAP-1 Flying lap, dry | circuit, start_s -300, start_speed 50 (a standing start would cross the line too slowly for a flying lap) | last_lap_valid 1; last_lap from 1.00 to 1.06 x ideal_lap | drv_push 0.96 costs 1.027 on a point-mass lap, plus 3 % for human lag and shifts; under 1.00 car and line disagree about grip; the laps are the only runs past 65.5 s, where a 16-bit ms timer wraps |
 | LAP-2 Flying lap, wet | A as LAP-1, grip 0.6; B same at drv_push 0.8 for 130 s | A same, up to 1.07; A, B no trouble code | 1.036 on the same calculation; in B the rear right wheel repeats itself for 60 ms in turn 1 of the second lap, like a frozen sensor |
@@ -574,7 +585,7 @@ offset never subtracted; yaw-rate correction with the wrong sign; traction slip 
 edge; no blip; refusal computed with the current gear's ratio; CRC result ignored; alive counter ignored; timeouts in ms counted in 5 ms ticks; lost Driver
 frame read as 0 bar; last acceleration reused after IMU loss; pedal difference without its absolute value; blind wheel follows the other axle; blind rear wheel takes
 all that the healthy one stands; wheel held by 150 N m counts as rolling; valves close 120 ms after a restart whatever the wheels do; `Ecu::new` state
-not cleared by init; first gear commanded before the gearbox is heard; coded rev limit ignored; coded final drive ignored; engine at the wrong ratio not noticed. `builds/` keeps three of the compiled defects for the pit wall.
+not cleared by init; first gear commanded before the gearbox is heard; coded rev limit ignored; coded final drive ignored; engine at the wrong ratio not noticed; slipping clutch blamed on the engine; misfire limit set for a six-cylinder engine. `builds/` keeps three of the compiled defects for the pit wall.
 
 **Against the real car** (`reality.ts`). The one number that can be checked from outside is a lap of a real circuit: Brands Hatch, 3916 m, by the Porsche 911 GT3 R, which engine 0 imitates.
 Two dry qualifying laps from the official sheets, 1:23.168 (2023) and 1:23.635 (2025), mean 83.40 s, are compared with the planned lap. Fixed before the circuit was imported, so that nobody can fit one to the other:
@@ -625,7 +636,7 @@ charts, gap and laps. Dials, firmware and faults keep their present setting, so 
 **Engines.** `Session.fitEngine(car, id)` puts one of the seven engines into a car and sends both back to the grid; `engineOf(car)` says which one it has. The engine stays through
 rewind, scene changes and new firmware. The timing tower names it unless it is the flat-six, and the rev bar on the dash ends at its redline (channel `redline`).
 
-**Mystery fault** (`src/ui/mystery`), the fifth tab. Orange car B gets one of 44 faults of 16 kinds while it drives; blue car A is the same car with the same driver and no fault, drawn as an
+**Mystery fault** (`src/ui/mystery`), the fifth tab. Orange car B gets one of 45 faults of 17 kinds while it drives; blue car A is the same car with the same driver and no fault, drawn as an
 outline (`Stage.ghost`) and silent. Until the fault both are bit-identical. The player reads charts, asks the ECU, drives, or repeats one of four tests on the pad, then opens the car and takes a part
 out. Taking a part out is the answer.
 

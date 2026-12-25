@@ -7,8 +7,8 @@ const car = [...fixedSystems(), ...fittedSystems(sizesOf("flat-6"))];
 const systemOf = (id: string) => car.find((system) => system.id === id)!;
 const kinds = new Set(FAULTS.map(({ kind }) => kind));
 
-test("16 kinds and 44 ways to break the car", () => {
-  expect([kinds.size, FAULTS.length]).toEqual([16, 44]);
+test("17 kinds and 45 ways to break the car", () => {
+  expect([kinds.size, FAULTS.length]).toEqual([17, 45]);
 });
 
 test("every system is called by its name", () => {
