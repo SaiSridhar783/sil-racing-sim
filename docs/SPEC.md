@@ -576,6 +576,27 @@ frame read as 0 bar; last acceleration reused after IMU loss; pedal difference w
 all that the healthy one stands; wheel held by 150 N m counts as rolling; valves close 120 ms after a restart whatever the wheels do; `Ecu::new` state
 not cleared by init; first gear commanded before the gearbox is heard; coded rev limit ignored; coded final drive ignored; engine at the wrong ratio not noticed. `builds/` keeps three of the compiled defects for the pit wall.
 
+**Against the real car** (`reality.ts`). The one number that can be checked from outside is a lap of a real circuit: Brands Hatch, 3916 m, by the Porsche 911 GT3 R, which engine 0 imitates.
+Two dry qualifying laps from the official sheets, 1:23.168 (2023) and 1:23.635 (2025), mean 83.40 s, are compared with the planned lap. Fixed before the circuit was imported, so that nobody can fit one to the other:
+
+| input and its uncertainty | seconds of the planned lap |
+|---|---|
+| tyre grip ±5 % (no public data) | 1.47 |
+| usable width ±1 m (measured from 1 m terrain data) | 0.65 |
+| mass ±50 kg | 0.47 |
+| power, 370 kW ±4 %, assumed: the rules change it per event | 0.45 |
+| hills and banking, absent from the estimate behind this table | 0.44 |
+| downforce ±10 % | 0.40 |
+| drag ±10 % | 0.25 |
+| the two real laps differ by | 0.47 |
+
+The root of the sum of squares is 1.9 s, 2.3 % of 83.40 s. The tolerance is 2.5 %: 81.3 to 85.5 s. The power is the weak row: Porsche states up to 416 kW, ours makes 370, worth about 1.4 s.
+
+1. Real laps, tolerance and this table are older in the history than the circuit's table.
+2. Car, tyre, engine and grip do not change in the work that imports the circuit.
+3. A car parameter may change later only with a source of its own that is not a lap time.
+4. A miss is published in README and on the page. The tolerance does not move, and no tool stops because of it.
+
 ## 9. Pit wall (`src/ui`)
 
 Full-window 3D, z up, scene coordinates equal physics coordinates. The user's laptop is the target: Intel Iris Xe, 1366x768 screen.
