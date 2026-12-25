@@ -10,6 +10,7 @@ import { Case, PRICES } from "./case.ts";
 import type { PadTestName } from "./faults.ts";
 import { caseHeading, whatCanBreak } from "./list.ts";
 import { PAD_TESTS } from "./pad.ts";
+import { caseOfToday, isOfToday, remember, resultOfToday } from "./today.ts";
 
 export interface MysteryActions {
   begin(next: Case): void;
@@ -57,6 +58,10 @@ export class MysterySheet {
     let next: Case;
     do next = new Case(1 + Math.floor(Math.random() * LAST_CASE), last === null);
     while (next.fault.kind === last?.fault.kind);
+    this.begin(next);
+  }
+
+  private begin(next: Case): void {
     this.current = next;
     this.spoken = this.fitted = false;
     this.fill();
@@ -87,6 +92,7 @@ export class MysterySheet {
   /** What the case has cost, or how it ended, has changed. */
   fill(): void {
     const { current } = this;
+    if (current && current.state !== "open" && isOfToday(current) && !resultOfToday()) remember(current);
     this.element.replaceChildren(...(!current ? this.invitation() : current.state === "open" ? this.open(current) : this.closed(current)));
   }
 
@@ -99,7 +105,15 @@ export class MysterySheet {
       make("p", {}, "Something on the orange car will break while it drives. You are not told what. Find the signs, take the car apart and pull out the part you suspect."),
       make("ol", { className: "how" }, ...HOW.map((step) => make("li", {}, step))),
       buttons(button("Start a case", () => this.next(), "main")),
+      this.ofToday(),
     ];
+  }
+
+  private ofToday(): HTMLElement {
+    const result = resultOfToday();
+    return make("section", {}, make("h3", {}, "Fault of the day"),
+      make("p", {}, result ? `${result} There is a new one tomorrow.` : "The same for everybody today."),
+      ...(result ? [] : [buttons(button("Start the fault of the day", () => this.begin(caseOfToday())))]));
   }
 
   private open(current: Case): HTMLElement[] {
@@ -147,6 +161,7 @@ export class MysterySheet {
         ...(this.onPad ? [button("Back to the circuit", this.actions.toCircuit)] : []),
         ...(this.fitted ? [] : [button("Fit a new one and drive", this.actions.fitNew)]),
         button("Next case", () => this.next(), "main")),
+      this.ofToday(),
     ];
   }
 }

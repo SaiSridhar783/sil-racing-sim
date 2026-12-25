@@ -44,7 +44,7 @@ export class Case {
   state: "open" | "solved" | "given up" = "open";
   private readonly given = new Set<"chart" | "place">();
 
-  constructor(readonly number: number, first: boolean) {
+  constructor(readonly number: number, first: boolean, readonly title = `Case ${number}`) {
     const random = randomiser(number);
     const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
     // First the kind, or what can break in four corners would break four times as often.
@@ -52,10 +52,6 @@ export class Case {
     this.fault = pick(FAULTS.filter((fault) => fault.kind === kind));
     const [from, spread] = first ? FIRST : LATER;
     this.breaksAt = from + Math.floor(random() * spread);
-  }
-
-  get title(): string {
-    return `Case ${this.number}`;
   }
 
   get breakage(): Breakage {

@@ -16,7 +16,8 @@ const results = await Promise.all([
   run("rust lint, wasm", ["cargo", "clippy", "--target", "wasm32-unknown-unknown", "-p", "rig", "-p", "ecu-wasm", "-p", "sculpt", "--", "-D", "warnings"]),
   run("firmware for a Cortex-M4", ["cargo", "build", "--release", "--target", "thumbv7em-none-eabihf", "-p", "ecu"]),
   run("rust tests", ["cargo", "test", "--workspace"]),
-  run("host tests", ["bun", "test"]),
+  // Three at a time, because the other checks run beside them and each worker holds a rig of its own.
+  run("host tests", ["bun", "test", "--parallel=3"]),
   run("requirements", ["bun", "src/bench/cli.ts"]),
 ]);
 process.exit(results.every(Boolean) ? 0 : 1);
