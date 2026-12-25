@@ -111,15 +111,27 @@ impl Track {
     pub fn circuit() -> Track {
         let corners: f64 = CORNERS.iter().map(|c| c.straight + c.length()).sum();
         let length = corners + LAST_STRAIGHT;
-        let mut nodes = plan(length);
+        let mut nodes = lay(pieces(), length, 0.0);
         raise(&mut nodes, length);
         furnish(&mut nodes, length);
         Track { nodes, length }
     }
 }
 
-/// Evenly spaced nodes along the corner list, with position, heading and curvature.
-fn plan(length: f64) -> Vec<Node> {
+/// A bend as its verges see it, metres along the lap.
+pub(crate) struct Bend {
+    pub start: f64,
+    pub arc: [f64; 2],
+    pub end: f64,
+    pub left: bool,
+    /// Whether there is a gravel bed on the outside.
+    pub gravel: bool,
+}
+
+/// Length, curvature at the start and curvature at the end of each piece of road.
+type Piece = (f64, f64, f64);
+
+fn pieces() -> Vec<Piece> {
     let mut pieces = vec![];
     for corner in &CORNERS {
         let (kappa, transition) = (corner.kappa(), corner.transition);
@@ -132,10 +144,17 @@ fn plan(length: f64) -> Vec<Node> {
         ]);
     }
     pieces.push((LAST_STRAIGHT, 0.0, 0.0));
+    pieces
+}
 
+/// Evenly spaced nodes along these pieces, with position, heading and curvature. The lap begins in the direction `heading`.
+pub(crate) fn lay(pieces: Vec<Piece>, length: f64, heading: f64) -> Vec<Node> {
     let spacing = length / NODES as f64;
     let mut nodes = Vec::with_capacity(NODES);
-    let mut pen = Node::default();
+    let mut pen = Node {
+        heading,
+        ..Node::default()
+    };
     let mut end = 0.0;
     for (piece, from, to) in pieces {
         let start = end;
@@ -181,25 +200,61 @@ fn raise(nodes: &mut [Node], length: f64) {
 /// Width, banking, kerbs and gravel.
 fn furnish(nodes: &mut [Node], length: f64) {
     for node in nodes {
-        let here = |from, to, fade, value| stretch(from, to, fade, value).at(node.s, length);
+        let s = node.s;
+        let here = |from, to, fade, value| stretch(from, to, fade, value).at(s, length);
         let half = HALF_WIDTH + WIDER.iter().map(|w| w.at(node.s, length)).sum::<f64>();
-        let (mut bank, mut kerbs, mut gravel) = (0.0, [0.0f64; 2], [0.0f64; 2]);
+        let mut bank = 0.0;
         let mut end = 0.0;
         for (i, corner) in CORNERS.iter().enumerate() {
             let start = end + corner.straight;
             end = start + corner.length();
             let arc = [start + corner.transition, end - corner.transition];
-            let (inside, outside) = if corner.angle > 0.0 { (0, 1) } else { (1, 0) };
             bank += here(arc[0], arc[1], 60.0, corner.bank.to_radians());
-            kerbs[inside] = kerbs[inside].max(here(arc[0], arc[1] + 6.0, 8.0, 1.2));
-            kerbs[outside] = kerbs[outside].max(here(arc[1] + 10.0, end + 60.0, 8.0, 1.2));
-            if GRAVEL.contains(&i) {
-                gravel[outside] = gravel[outside].max(here(start - 60.0, end, 25.0, 14.0));
-            }
+            let bend = Bend {
+                start,
+                arc,
+                end,
+                left: corner.angle > 0.0,
+                gravel: GRAVEL.contains(&i),
+            };
+            verge(node, length, &bend);
         }
         node.bank = bank;
         (node.left, node.right) = (half, half);
-        [node.kerb_left, node.kerb_right] = kerbs;
-        [node.gravel_left, node.gravel_right] = gravel;
     }
+}
+
+/// Kerbs on the inside of a bend and on the way out of it, and the gravel.
+pub(crate) fn verge(node: &mut Node, length: f64, bend: &Bend) {
+    let Bend {
+        start,
+        arc,
+        end,
+        left,
+        gravel,
+    } = *bend;
+    let here = |from, to, fade, value| stretch(from, to, fade, value).at(node.s, length);
+    let inside = here(arc[0], arc[1] + 6.0, 8.0, 1.2);
+    let outside = here(arc[1] + 10.0, end + 60.0, 8.0, 1.2);
+    let bed = if gravel {
+        here(start - 60.0, end, 25.0, 14.0)
+    } else {
+        0.0
+    };
+    let (kerb_inside, kerb_outside, gravel_outside) = if left {
+        (
+            &mut node.kerb_left,
+            &mut node.kerb_right,
+            &mut node.gravel_right,
+        )
+    } else {
+        (
+            &mut node.kerb_right,
+            &mut node.kerb_left,
+            &mut node.gravel_left,
+        )
+    };
+    *kerb_inside = kerb_inside.max(inside);
+    *kerb_outside = kerb_outside.max(outside);
+    *gravel_outside = gravel_outside.max(bed);
 }
