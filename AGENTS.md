@@ -10,14 +10,15 @@ simulated GT3-class car. The same two binaries run in the headless requirements 
 | command | does |
 |---|---|
 | `bun install` | once |
-| `bun run build` | compile firmware, rig and sculptor to `builds/*.wasm`, regenerate `src/host/names.gen.ts`, bundle the web workers |
-| `bun run dev` | the page on http://localhost:5180 |
+| `bun run build:wasm` | compile firmware, rig and sculptor to `builds/*.wasm`, regenerate `src/host/names.gen.ts` and `reasons.gen.ts` |
+| `bun run dev` | the page on http://localhost:3000, served by Vite |
+| `bun run build`, `bun run preview` | the page as separate files in `dist/`, and a server for them |
 | `bun run sil` | requirements bench; `--only ABS`, `--ecu path.wasm`, `--seed 2`; `--same report.json` names the runs that differ from those of an earlier report |
 | `bun run mutate` | plant known defects in the firmware and check that the bench catches each one; also writes `builds/defects/`, which the page imports, so a fresh copy needs it once before `dev` or `pack` |
 | `bun run lap file.lap` | drives a recorded lap again and says whether it counts; also takes a link |
 | `bun run tune` | search for a faster calibration, `--minutes 8`; a gain is written to `builds/tuned.wasm` |
 | `bun run check` | build, types, format, lint, unit tests, bench and a Cortex-M4 build of the firmware, side by side |
-| `bun run pack` | the page as one HTML file in `dist/` |
+| `bun run pack` | the page as one HTML file in `dist/`; the workflow that publishes the page runs it |
 
 Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm32-unknown-unknown` and `thumbv7em-none-eabihf` targets.
 
@@ -47,14 +48,14 @@ Use `bun`/`bunx`, never npm, npx or node. Needs a Rust toolchain with the `wasm3
 - A new channel changes the fingerprint of every run. A new parameter must not: at its default the arithmetic stays the same to the last bit. A fault multiplies by 1 - x or 1 + x, subtracts x, or takes the larger of two pressures; it never adds x, because -0 + 0 is +0.
 - `rig_init` allocates and detaches every typed array over rig memory; `rig_step` must not allocate.
 - The seven engines stand in one order in `crates/vehicle/src/engine.rs`, `UPSHIFT_RPM` in `crates/rig/src/driver.rs`, `src/bench/engines.ts` and `src/ui/teardown/engines.ts`. The flat-six is index 0, sends no coding message, and its runs must stay bit-identical.
-- Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build`.
+- Parameters and channels are defined once, in `crates/rig/src/tables.rs`. After changing them run `bun run build:wasm`.
 - `Ecu::new()` is the power-on reset. State that survives it breaks DET-1.
 - Every decision of the firmware marks its `Reason`, at exactly one place in the source; no control function reads a mark. A new rule gets a reason in `reasons.rs`, a sentence in `src/ui/reasons.ts` and a bench run that takes it.
 - The code is under the MIT licence. A new library in the page also goes into `scripts/notices.ts`.
 - `brands_hatch.rs` is under the ODbL (`DATA-LICENCES.md`). Never edit it by hand and never put a number of the TUMFTM database into it. The planned lap in `src/bench/reality.ts` is a measurement: no car parameter changes to improve it.
 - Bench limits come from a regulation or from the car's physics, stated in `because`. Do not move a limit to make a build pass.
 - Scenario scripts use only their arguments, so the page can replay them.
-- The page plays the bench and makes the teardown's shapes in web workers. `scripts/worker.ts` bundles them to `builds/bench-worker.js` and `builds/teardown-worker.js`; `build`, `dev` and `pack` run it first. After a change to a part file while `dev` is running, run `bun scripts/worker.ts`, or page and workers disagree.
+- The page plays the bench and makes the teardown's shapes in web workers. Import them with `?worker&inline`: `scripts/pack.ts` needs them inside the page, and builds them as plain scripts, because Chrome starts no module worker for a page opened from disk.
 - `builds/sculpt.wasm` and the second half of `src/ui/teardown/sculpt.ts` talk to each other through raw memory. Change both together.
 - `src/ui/scene/body.ts` and `src/ui/scene/livery.ts` also feed `src/ui/teardown/panels.ts`: a change to the racing car's skin changes the panels, their openings and what fits behind them.
 - A part that is renamed in the teardown has to be renamed in `src/ui/mystery/faults.ts`; its test says which. After a change to a fault, the driver or the car, `signs.test.ts` says whether every fault can still be found.

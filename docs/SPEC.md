@@ -737,16 +737,16 @@ that races.
 
 *Shapes* are made on demand, in web workers on half of the processor's threads. Machined parts are turned, cut and swept in `shapes.ts`. Castings and forgings are described in
 `sculpt.ts` as distances to a surface, which lets bodies flow into each other, and `crates/sculpt` turns them into triangles. `pack.ts` shares corners and adds two simpler
-versions of each shape, at most 0.6 % and 2.5 % of its radius off. What can be seen is made first, from the outside in: body, wheels, brakes, suspension, chassis, then the rest.
+versions of each shape, at most 0.2 % and 1 % of its radius off. What can be seen is made first, from the outside in: body, wheels, brakes, suspension, chassis, then the rest.
 Measured in headless Chrome: the painted car stands there after 6 s, all 761 shapes after 24 to 30 s.
 
 *Light.* A photo studio instead of the circuit's sun: soft boxes, a floor that mirrors, one shader for metal, rubber, carbon and paint, and no textures from files. While something
 moves, one quick picture follows the other. Once all is still, 48 pictures are added up, each with the camera shifted by a fraction of a pixel and the shadow cast from another
 direction; that gives smooth edges, soft shadows and dark gaps. The budget for the race picture (draw calls, triangles) does not hold here.
 
-*Speed.* While the camera moves, a part is drawn in the simplest version that is at most 2 pixels off (0.5 once still) and not at all below 0.7 pixels. For the assembled car
+*Speed.* A part is drawn in the simplest version that is at most 0.5 pixels off, and not at all below 0.7 pixels. For the assembled car
 `lookout.ts` also leaves out what others hide: when all shapes are there it looks at the car once from each of 160 directions and draws what shows from any direction within 28
-degrees. Added-up pictures show everything. Turning the whole car at 1600 x 900: 43 to 51 pictures a second, 35 to 38 with everything drawn.
+degrees. Added-up pictures show everything. Turning the whole car at 1600 x 900: about 35 pictures a second.
 
 **Picture.** `WebGLRenderer({ antialias: true })` straight to the canvas, `NeutralToneMapping`, no EffectComposer, bloom, `transmission` or clearcoat; glow is an additive
 sprite. Drawing buffer at most 1.0 megapixel: pixelRatio = min(devicePixelRatio, sqrt(1e6 / (w h))). One light, a 1024 px shadow map that only the cars cast into. At most

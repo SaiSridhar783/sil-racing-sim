@@ -1,6 +1,6 @@
 // Prove: the requirements bench inside the page. Web workers play the scenarios, so the picture never waits for them.
 
-import BenchWorker from "../bench/page-worker.ts?worker";
+import BenchWorker from "../bench/page-worker.ts?worker&inline";
 import type { Answer, Task } from "../bench/page-worker.ts";
 import { PLANNED_LAP, REAL_LAP, REAL_LAPS, TOLERANCE } from "../bench/reality.ts";
 import { type Check, passed, type Scenario } from "../bench/scenario.ts";

@@ -1,4 +1,4 @@
-// Plays scenarios for the page, away from the thread that draws. scripts/worker.ts bundles it.
+// Plays scenarios for the page, away from the thread that draws.
 
 import type { Build } from "../host/firmware.ts";
 import { Sim } from "../host/sim.ts";

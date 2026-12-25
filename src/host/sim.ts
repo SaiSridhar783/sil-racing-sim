@@ -83,7 +83,7 @@ export class Sim {
     for (const [table, expected] of [PARAMS, CHANNELS, TRACK_FIELDS].entries()) {
       const bytes = new Uint8Array(rig.memory.buffer, rig.rig_names(table), rig.rig_names_len(table));
       if (new TextDecoder().decode(bytes).trim() !== expected.join("\n")) {
-        throw new Error("rig.wasm and names.gen.ts differ; run `bun run build`");
+        throw new Error("rig.wasm and names.gen.ts differ; run `bun run build:wasm`");
       }
     }
     this.defaults = this.view(rig.rig_params(), PARAMS.length).slice();

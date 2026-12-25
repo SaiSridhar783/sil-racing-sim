@@ -6,7 +6,14 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite --host 0.0.0.0 --port 3000",
-    "preview": "vite preview --host 0.0.0.0 --port 3000"
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "build:wasm": "bun scripts/build.ts",
+    "sil": "bun src/bench/cli.ts",
+    "mutate": "bun src/bench/mutate.ts",
+    "tune": "bun src/bench/tune.ts",
+    "lap": "bun src/bench/lap.ts",
+    "pack": "bun scripts/pack.ts && bun scripts/notices.ts",
+    "check": "bun scripts/check.ts"
   },
   "dependencies": {
     "meshoptimizer": "^1.3.0",

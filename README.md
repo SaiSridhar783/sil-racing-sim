@@ -10,7 +10,7 @@ bun install
 bun run dev
 ```
 
-Then open http://localhost:5180. `bun run pack` writes the whole page to one file, `dist/sil-racing-sim.html`, that opens with a double click.
+Then open http://localhost:3000. `bun run pack` writes the whole page to one file, `dist/sil-racing-sim.html`, that opens with a double click.
 
 ## What to try
 

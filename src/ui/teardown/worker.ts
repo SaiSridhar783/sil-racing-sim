@@ -1,4 +1,4 @@
-// Makes the shapes of the parts, away from the thread that draws. scripts/worker.ts bundles it.
+// Makes the shapes of the parts, away from the thread that draws.
 
 import { fittedSystems, fixedSystems, shapesOf, sizesOf } from "./car.ts";
 import { buffersOf, pack, type Packed, readyToPack } from "./pack.ts";

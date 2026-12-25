@@ -1,7 +1,7 @@
 // Has shapes made by web workers. They are sent home when nothing is left to do, because each of them holds its own copy of the car.
 
 import sculptor from "../../../builds/sculpt.wasm?url";
-import TeardownWorker from "./worker.ts?worker";
+import TeardownWorker from "./worker.ts?worker&inline";
 import type { Answer, Order, Task } from "./worker.ts";
 
 /** Leaves the other half of the processor to the picture. */

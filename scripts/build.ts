@@ -12,6 +12,5 @@ await Bun.write("builds/rig.wasm", Bun.file(`${target}/rig.wasm`));
 await Bun.write("builds/ecu.wasm", Bun.file(`${target}/ecu_wasm.wasm`));
 await Bun.write("builds/sculpt.wasm", Bun.file(`${target}/sculpt.wasm`));
 await $`bun scripts/names.ts`;
-await $`bun scripts/worker.ts`;
 
 for (const file of ["rig", "ecu", "sculpt"]) console.log(`builds/${file}.wasm  ${Bun.file(`builds/${file}.wasm`).size} bytes`);
